@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/jscpd.json",
+  "threshold": 5,
+  "reporters": ["html", "console", "json"],
+  "output": "reports/cpd",
+  "format": ["typescript", "javascript", "tsx", "jsx", "css", "scss"],
+  "ignore": [
+    "node_modules/**",
+    "dist/**",
+    "build/**",
+    "coverage/**",
+    "reports/**",
+    ".next/**",
+    ".turbo/**",
+    ".stryker-tmp/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/__tests__/**",
+    "**/__mocks__/**",
+    "**/*.d.ts",
+    "**/generated/**",
+    "**/migrations/**"
+  ],
+  "minLines": 5,
+  "minTokens": 50,
+  "maxLines": 1000,
+  "maxSize": "100kb",
+  "absolute": false,
+  "gitignore": true,
+  "blame": true,
+  "exitCode": 1
+}

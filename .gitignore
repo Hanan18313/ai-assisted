@@ -1,0 +1,12 @@
+/node_modules
+/dist
+/build
+/coverage
+/reports
+/logs
+/temp
+/cache
+/backups
+/archives
+/old
+/backup

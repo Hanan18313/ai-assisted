@@ -1,0 +1,76 @@
+# AI 代码 Review Checklist — 供人工或自动化审查引用
+# 每项：id、check（描述）、severity ∈ { critical, high, medium }
+
+version: 1
+language: zh-CN
+
+layers:
+  - id: semantic_correctness
+    name: 语义正确性
+    items:
+      - id: SEM-01
+        check: 行为与需求、接口契约及边界条件一致，无遗漏分支或错误默认值
+        severity: critical
+      - id: SEM-02
+        check: 错误处理路径完整（异常、空值、超时、部分失败），用户可见反馈合理
+        severity: high
+      - id: SEM-03
+        check: 数据不变量与业务规则（幂等、并发、事务边界）得到保持
+        severity: critical
+      - id: SEM-04
+        check: 日志、指标与可观测性在关键路径上足够且不会产生误导性信号
+        severity: medium
+
+  - id: architecture_consistency
+    name: 架构一致性
+    items:
+      - id: ARC-01
+        check: 分层与模块边界清晰，未在错误层级放置逻辑或泄漏实现细节
+        severity: critical
+      - id: ARC-02
+        check: 依赖方向符合仓库约定，未引入循环依赖或违规跨层调用
+        severity: critical
+      - id: ARC-03
+        check: 与现有 catalog 中的可复用组件/工具优先对齐，避免重复造轮子
+        severity: high
+      - id: ARC-04
+        check: 配置、特性开关与环境相关代码符合项目既有模式，无硬编码密钥
+        severity: high
+
+  - id: ai_antipatterns
+    name: AI 特有反模式
+    items:
+      - id: AIP-01
+        check: 无「看起来正确」但未验证的臆造 API、路径、环境变量或配置项
+        severity: critical
+      - id: AIP-02
+        check: 无过度防御或冗余嵌套（重复 try/catch、无意义判空、拷贝粘贴式重复逻辑）
+        severity: medium
+      - id: AIP-03
+        check: 注释与实现一致，无大段未使用代码、无误导性 TODO/占位实现混入生产路径
+        severity: high
+      - id: AIP-04
+        check: 类型与运行时假设一致，未滥用 any/unknown 或静默吞错
+        severity: high
+      - id: AIP-05
+        check: 测试或示例数据未包含真实凭证、PII 或可被滥用的敏感信息
+        severity: critical
+      - id: AIP-06
+        check: 对性能敏感路径无隐性全表扫描、无在循环内重复 I/O 或 N+1 查询
+        severity: medium
+
+  - id: security
+    name: 安全审查
+    items:
+      - id: SEC-01
+        check: 输入校验与输出编码得当，无注入（SQL/命令/模板/LDAP 等）风险
+        severity: critical
+      - id: SEC-02
+        check: 认证授权检查完整，无 IDOR、越权或敏感操作缺少鉴权
+        severity: critical
+      - id: SEC-03
+        check: 密钥与令牌仅来自安全存储或环境，未写入仓库或客户端明文
+        severity: critical
+      - id: SEC-04
+        check: 依赖与第三方调用可接受（来源可信、版本合理），无已知高危不加修复
+        severity: high

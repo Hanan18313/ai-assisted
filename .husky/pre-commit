@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 暂存区将纳入本次提交的文件（新增/修改/重命名等）
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACMRTUXB 2>/dev/null || true)
+
+has_ai_staged=""
+if echo "$STAGED_FILES" | grep -qE '^\.ai/'; then
+  has_ai_staged=1
+fi
+
+has_generated_staged=""
+if echo "$STAGED_FILES" | grep -qE '^(\.cursorrules|CLAUDE\.md)$'; then
+  has_generated_staged=1
+fi
+
+if [[ -n "$has_generated_staged" && -z "$has_ai_staged" ]]; then
+  echo "错误：暂存区包含 .cursorrules 或 CLAUDE.md 的变更，但未包含 .ai/ 下的源文件。" >&2
+  echo "请勿直接编辑生成物。请修改 .ai/ 中的源内容，运行 node .ai/tooling/sync.js 重新生成，并将 .ai/ 与生成文件一并暂存后提交。" >&2
+  exit 1
+fi
+
+if [[ -n "$has_ai_staged" ]]; then
+  node .ai/tooling/sync.js
+  for f in .cursorrules CLAUDE.md; do
+    if [[ -f "$f" ]]; then
+      git add -- "$f"
+    fi
+  done
+  if [[ -d .cursor ]]; then
+    git add -- .cursor
+  fi
+fi
+
+npx lint-staged

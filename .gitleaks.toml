@@ -1,0 +1,116 @@
+# ==============================================================================
+# Gitleaks Configuration
+# Extends default rules + AI-generated placeholder key detection
+# ==============================================================================
+
+title = "AI Collab Governance — Gitleaks Config"
+
+[extend]
+useDefault = true
+
+# ------------------------------------------------------------------
+# AI-generated placeholder secrets
+# AI 经常生成看起来像真实密钥的占位符
+# ------------------------------------------------------------------
+
+[[rules]]
+id = "ai-placeholder-aws-key"
+description = "AI-generated AWS-style placeholder key"
+regex = '''(?i)(AKIA|ASIA)[A-Z0-9]{16}'''
+keywords = ["AKIA", "ASIA", "akia", "asia"]
+entropy = 3.0
+tags = ["ai-generated", "aws"]
+
+[[rules]]
+id = "ai-placeholder-api-key"
+description = "AI-generated generic API key placeholder"
+regex = '''(?i)(api[_-]?key|apikey)\s*[:=]\s*["']([a-zA-Z0-9_\-]{20,})["']'''
+keywords = ["api_key", "apikey", "api-key"]
+tags = ["ai-generated", "generic"]
+
+[[rules]]
+id = "ai-placeholder-bearer-token"
+description = "AI-generated bearer token placeholder"
+regex = '''(?i)bearer\s+[a-zA-Z0-9_\-.]{20,}'''
+keywords = ["bearer", "Bearer"]
+tags = ["ai-generated", "bearer"]
+
+[[rules]]
+id = "ai-placeholder-jwt"
+description = "AI-generated JWT-like token"
+regex = '''eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}'''
+keywords = ["eyJ"]
+tags = ["ai-generated", "jwt"]
+
+[[rules]]
+id = "ai-placeholder-openai-key"
+description = "OpenAI API key (real or AI-generated placeholder)"
+regex = '''sk-[a-zA-Z0-9]{20,}'''
+keywords = ["sk-"]
+tags = ["ai-generated", "openai"]
+
+[[rules]]
+id = "ai-placeholder-github-token"
+description = "GitHub token (PAT/App/OAuth)"
+regex = '''(ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{30,}'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"]
+tags = ["ai-generated", "github"]
+
+[[rules]]
+id = "ai-placeholder-slack-token"
+description = "Slack Bot/User token"
+regex = '''xox[bpas]-[a-zA-Z0-9\-]{10,}'''
+keywords = ["xoxb-", "xoxp-", "xoxa-", "xoxs-"]
+tags = ["ai-generated", "slack"]
+
+[[rules]]
+id = "ai-placeholder-stripe-key"
+description = "Stripe API key (publishable or secret)"
+regex = '''(sk|pk)_(test|live)_[a-zA-Z0-9]{10,}'''
+keywords = ["sk_test_", "sk_live_", "pk_test_", "pk_live_"]
+tags = ["ai-generated", "stripe"]
+
+[[rules]]
+id = "ai-placeholder-private-key"
+description = "PEM-encoded private key"
+regex = '''-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----'''
+keywords = ["PRIVATE KEY"]
+tags = ["ai-generated", "pem"]
+
+[[rules]]
+id = "ai-placeholder-password-assignment"
+description = "Hardcoded password assignment"
+regex = '''(?i)(password|passwd|pwd)\s*[:=]\s*["'][^"']{8,}["']'''
+keywords = ["password", "passwd", "pwd"]
+tags = ["ai-generated", "password"]
+
+[[rules]]
+id = "ai-placeholder-connection-string"
+description = "Database connection string with credentials"
+regex = '''(?i)(mongodb|postgres|mysql|redis|amqp)://[^:]+:[^@]+@[^\s"']+'''
+keywords = ["mongodb://", "postgres://", "mysql://", "redis://", "amqp://"]
+tags = ["ai-generated", "connection-string"]
+
+[[rules]]
+id = "ai-example-dot-com-secret"
+description = "AI often uses example.com with fake credentials"
+regex = '''(?i)(secret|key|token|password)\s*[:=]\s*["']?(your[_-]?(secret|key|token|password)|change[_-]?me|replace[_-]?me|todo|fixme|example|placeholder|dummy|fake|test123|password123)["']?'''
+keywords = ["your_secret", "change_me", "replace_me", "todo", "placeholder", "dummy"]
+tags = ["ai-generated", "placeholder"]
+
+# ------------------------------------------------------------------
+# Allowlist — 测试文件、文档、示例中的假密钥
+# ------------------------------------------------------------------
+
+[allowlist]
+description = "Allowed patterns (test fixtures, docs, examples)"
+paths = [
+  '''(.*?)\.test\.(ts|tsx|js|jsx)$''',
+  '''(.*?)\.spec\.(ts|tsx|js|jsx)$''',
+  '''__tests__/.*''',
+  '''__mocks__/.*''',
+  '''(.*?)\.example$''',
+  '''(.*?)\.example\.(env|yaml|yml|json|toml)$''',
+  '''docs/.*''',
+  '''\.gitleaks\.toml$''',
+]

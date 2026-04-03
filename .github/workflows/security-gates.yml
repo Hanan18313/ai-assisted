@@ -1,0 +1,295 @@
+name: Security Gates
+
+on:
+  pull_request:
+    branches: [main, master, develop]
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "0 6 * * 1" # 每周一 06:00 UTC
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: read
+
+env:
+  NODE_VERSION: "20"
+
+jobs:
+  # ============================================================
+  # SAST — Static Application Security Testing
+  # ============================================================
+  semgrep:
+    name: "SAST · Semgrep"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run semgrep (auto + custom rules)
+        run: |
+          semgrep scan \
+            --config auto \
+            --config .semgrep/ \
+            --error \
+            --sarif --sarif-output=semgrep.sarif \
+            --json --json-output=semgrep.json
+
+      - name: Upload SARIF to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-results
+          path: semgrep.json
+          retention-days: 30
+
+  codeql:
+    name: "SAST · CodeQL"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: +security-extended,security-and-quality
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}
+
+  # ============================================================
+  # SCA — Software Composition Analysis
+  # ============================================================
+  trivy:
+    name: "SCA · Trivy"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-fs.sarif
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: 1
+          ignore-unfixed: true
+
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy
+
+  license-compliance:
+    name: "SCA · License Compliance"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Blocked license check
+        run: |
+          npx license-checker --production --failOn \
+            "GPL-2.0-only;GPL-2.0-or-later;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0-only;AGPL-3.0-only;AGPL-3.0-or-later;SSPL-1.0" \
+            --summary
+
+      - name: Generate license report
+        if: always()
+        run: |
+          npx license-checker --production --csv --out license-report.csv
+          npx license-checker --production --json --out license-report.json
+
+      - name: Upload license report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: license-report
+          path: |
+            license-report.csv
+            license-report.json
+          retention-days: 90
+
+  # ============================================================
+  # Secret Detection
+  # ============================================================
+  gitleaks:
+    name: "Secrets · Gitleaks"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: detect --config .gitleaks.toml --verbose --redact
+        env:
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  trufflehog:
+    name: "Secrets · TruffleHog"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog
+        uses: trufflesecurity/trufflehog@v3.88.0
+        with:
+          extra_args: --only-verified --results=verified,unknown
+
+  # ============================================================
+  # IaC Security
+  # ============================================================
+  checkov:
+    name: "IaC · Checkov"
+    if: |
+      github.event_name == 'schedule' ||
+      contains(github.event.pull_request.labels.*.name, 'infra')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform,cloudformation,kubernetes,dockerfile,github_actions
+          output_format: cli,sarif
+          output_file_path: console,checkov.sarif
+          soft_fail: false
+          skip_check: CKV_GHA_7
+
+      - name: Upload Checkov SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
+
+  hadolint:
+    name: "IaC · Hadolint"
+    if: |
+      github.event_name == 'schedule' ||
+      contains(github.event.pull_request.labels.*.name, 'infra')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find Dockerfiles
+        id: dockerfiles
+        run: |
+          FILES=$(find . -name 'Dockerfile*' -not -path '*/node_modules/*' | tr '\n' ' ')
+          echo "files=$FILES" >> "$GITHUB_OUTPUT"
+          if [ -z "$FILES" ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Hadolint
+        if: steps.dockerfiles.outputs.found == 'true'
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          recursive: true
+          failure-threshold: warning
+
+  # ============================================================
+  # Security Gate (aggregate)
+  # ============================================================
+  security-gate:
+    name: "🔒 Security Gate"
+    if: always()
+    needs:
+      - semgrep
+      - codeql
+      - trivy
+      - license-compliance
+      - gitleaks
+      - trufflehog
+      - checkov
+      - hadolint
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Evaluate security gate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const needs = ${{ toJSON(needs) }};
+            const critical = ['semgrep', 'codeql', 'trivy', 'license-compliance', 'gitleaks', 'trufflehog'];
+            const conditional = ['checkov', 'hadolint'];
+
+            const failures = [];
+            for (const [job, result] of Object.entries(needs)) {
+              if (result.result === 'failure') {
+                failures.push(job);
+              }
+            }
+
+            const criticalFailures = failures.filter(f => critical.includes(f));
+
+            let summary = '## 🔒 Security Gate Summary\n\n';
+            summary += '| Scan | Status |\n|------|--------|\n';
+            for (const [job, result] of Object.entries(needs)) {
+              const icon = result.result === 'success' ? '✅' :
+                           result.result === 'skipped' ? '⏭️' :
+                           result.result === 'failure' ? '❌' : '⚠️';
+              summary += `| ${job} | ${icon} ${result.result} |\n`;
+            }
+
+            core.summary.addRaw(summary);
+            await core.summary.write();
+
+            if (criticalFailures.length > 0) {
+              core.setFailed(`Security gate FAILED: ${criticalFailures.join(', ')}`);
+            } else {
+              core.info('Security gate PASSED.');
+            }

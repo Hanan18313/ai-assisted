@@ -1,0 +1,400 @@
+name: Quality Gates
+
+on:
+  pull_request:
+    branches: [main, master, develop]
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+env:
+  NODE_VERSION: "20"
+  COVERAGE_THRESHOLD: 80
+
+jobs:
+  # ============================================================
+  # Stage 1: Fast Checks (< 2 min)
+  # ============================================================
+  fast-checks:
+    name: "Stage 1 · Fast Checks"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Lint
+        run: npx eslint . --max-warnings 0
+
+      - name: Format check
+        run: npx prettier --check "**/*.{ts,tsx,js,jsx,json,md,yml,yaml}"
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Secret detection (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: detect --config .gitleaks.toml --verbose
+        env:
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+      - name: PR size guard
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: files } = await github.rest.pulls.listFiles({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100,
+            });
+
+            const totalChanges = files.reduce((sum, f) => sum + f.additions + f.deletions, 0);
+            const WARN_THRESHOLD = 400;
+            const BLOCK_THRESHOLD = 800;
+
+            core.info(`Total lines changed: ${totalChanges}`);
+
+            if (totalChanges > BLOCK_THRESHOLD) {
+              core.setFailed(
+                `❌ PR too large: ${totalChanges} lines changed (limit: ${BLOCK_THRESHOLD}). ` +
+                `Please split into smaller PRs.`
+              );
+            } else if (totalChanges > WARN_THRESHOLD) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: `⚠️ **Large PR Warning**: ${totalChanges} lines changed (threshold: ${WARN_THRESHOLD}). Consider splitting.`,
+              });
+              core.warning(`PR has ${totalChanges} lines — consider splitting.`);
+            }
+
+  # ============================================================
+  # Stage 2: Tests (parallel unit + integration)
+  # ============================================================
+  unit-tests:
+    name: "Stage 2 · Unit Tests"
+    needs: fast-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Run unit tests with coverage
+        run: |
+          npx vitest run --coverage --coverage.reporter=json-summary --coverage.reporter=text \
+            --coverage.thresholds.lines=${{ env.COVERAGE_THRESHOLD }} \
+            --coverage.thresholds.branches=${{ env.COVERAGE_THRESHOLD }} \
+            --coverage.thresholds.functions=${{ env.COVERAGE_THRESHOLD }} \
+            --coverage.thresholds.statements=${{ env.COVERAGE_THRESHOLD }}
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit
+          path: coverage/
+          retention-days: 7
+
+  integration-tests:
+    name: "Stage 2 · Integration Tests"
+    needs: fast-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Run integration tests
+        run: npx vitest run --config vitest.integration.config.ts
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/test_db
+          REDIS_URL: redis://localhost:6379
+
+      - name: Upload integration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-integration
+          path: coverage/
+          retention-days: 7
+
+  # ============================================================
+  # Stage 3: Security (parallel)
+  # ============================================================
+  semgrep:
+    name: "Stage 3 · Semgrep SAST"
+    needs: fast-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run semgrep with custom rules
+        run: |
+          semgrep scan \
+            --config auto \
+            --config .semgrep/ \
+            --error \
+            --json --json-output=semgrep-results.json \
+            --sarif --sarif-output=semgrep-results.sarif
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep-results.sarif
+
+  trivy-scan:
+    name: "Stage 3 · Trivy Dependency Scan"
+    needs: fast-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: 1
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+
+      - name: Run Trivy SBOM
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-results.sarif
+
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+
+  license-check:
+    name: "Stage 3 · License Compliance"
+    needs: fast-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Check licenses
+        run: |
+          npx license-checker --production --failOn \
+            "GPL-2.0-only;GPL-2.0-or-later;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0-only;AGPL-3.0-only;AGPL-3.0-or-later;SSPL-1.0" \
+            --summary
+
+  # ============================================================
+  # Stage 4: Deep Analysis (only when PR has tier_3 label)
+  # ============================================================
+  mutation-testing:
+    name: "Stage 4 · Mutation Testing (Stryker)"
+    needs: [unit-tests, integration-tests]
+    if: contains(github.event.pull_request.labels.*.name, 'tier_3')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Run Stryker mutation testing
+        run: npx stryker run
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          retention-days: 14
+
+  complexity-check:
+    name: "Stage 4 · Complexity Incremental Check"
+    needs: [unit-tests, integration-tests]
+    if: contains(github.event.pull_request.labels.*.name, 'tier_3')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Get changed files
+        id: changed
+        run: |
+          FILES=$(git diff --name-only --diff-filter=ACMR origin/${{ github.base_ref }}...HEAD -- '*.ts' '*.tsx' '*.js' '*.jsx' | tr '\n' ' ')
+          echo "files=$FILES" >> "$GITHUB_OUTPUT"
+
+      - name: Check cyclomatic complexity on changed files
+        if: steps.changed.outputs.files != ''
+        run: |
+          npx --yes cr --format json ${{ steps.changed.outputs.files }} > complexity-report.json
+          node <<'SCRIPT'
+          const fs = require('fs');
+          const report = JSON.parse(fs.readFileSync('complexity-report.json', 'utf8'));
+          const MAX_CYCLOMATIC = 15;
+          const violations = [];
+
+          for (const file of report) {
+            for (const fn of (file.functions || [])) {
+              if (fn.cyclomatic > MAX_CYCLOMATIC) {
+                violations.push(`${file.path}:${fn.line} — ${fn.name} (complexity: ${fn.cyclomatic})`);
+              }
+            }
+          }
+
+          if (violations.length > 0) {
+            console.error('Cyclomatic complexity violations (max ' + MAX_CYCLOMATIC + '):');
+            violations.forEach(v => console.error('  ' + v));
+            process.exit(1);
+          }
+          console.log('All changed functions within complexity threshold.');
+          SCRIPT
+
+      - name: Code duplication check
+        run: npx --yes jscpd --config .jscpd.json ${{ steps.changed.outputs.files }}
+
+  # ============================================================
+  # Final: Quality Gate (aggregates all stages)
+  # ============================================================
+  quality-gate:
+    name: "✅ Quality Gate"
+    if: always()
+    needs:
+      - fast-checks
+      - unit-tests
+      - integration-tests
+      - semgrep
+      - trivy-scan
+      - license-check
+      - mutation-testing
+      - complexity-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Evaluate gate results
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const needs = ${{ toJSON(needs) }};
+            const required = ['fast-checks', 'unit-tests', 'integration-tests', 'semgrep', 'trivy-scan', 'license-check'];
+            const optional = ['mutation-testing', 'complexity-check'];
+
+            const failures = [];
+            const skipped = [];
+
+            for (const [job, result] of Object.entries(needs)) {
+              const status = result.result;
+              if (status === 'failure') {
+                failures.push(job);
+              } else if (status === 'skipped') {
+                skipped.push(job);
+              }
+            }
+
+            const requiredFailures = failures.filter(f => required.includes(f));
+            const optionalFailures = failures.filter(f => optional.includes(f));
+
+            let summary = '## Quality Gate Summary\n\n';
+            summary += '| Job | Status |\n|-----|--------|\n';
+            for (const [job, result] of Object.entries(needs)) {
+              const icon = result.result === 'success' ? '✅' :
+                           result.result === 'skipped' ? '⏭️' :
+                           result.result === 'failure' ? '❌' : '⚠️';
+              summary += `| ${job} | ${icon} ${result.result} |\n`;
+            }
+
+            core.summary.addRaw(summary);
+            await core.summary.write();
+
+            if (requiredFailures.length > 0) {
+              core.setFailed(`Quality gate FAILED. Required jobs failed: ${requiredFailures.join(', ')}`);
+            } else {
+              if (optionalFailures.length > 0) {
+                core.warning(`Optional jobs failed: ${optionalFailures.join(', ')}`);
+              }
+              core.info('Quality gate PASSED.');
+            }

@@ -1,0 +1,273 @@
+rules:
+  # ------------------------------------------------------------------
+  # ai-sql-injection: SQL 字符串拼接
+  # ------------------------------------------------------------------
+  - id: ai-sql-injection
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $QUERY = "..." + $INPUT + "..."
+          - pattern: |
+              $QUERY = `...${$INPUT}...`
+          - pattern: |
+              $DB.query("..." + $INPUT + "...")
+          - pattern: |
+              $DB.query(`...${$INPUT}...`)
+          - pattern: |
+              $DB.execute("..." + $INPUT + "...")
+          - pattern: |
+              $DB.execute(`...${$INPUT}...`)
+    message: >
+      Potential SQL injection via string concatenation. Use parameterized
+      queries or prepared statements instead of interpolating user input
+      directly into SQL strings.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: ["CWE-89"]
+      confidence: MEDIUM
+      impact: HIGH
+      technology: [nodejs]
+      references:
+        - https://owasp.org/Top10/A03_2021-Injection/
+
+  # ------------------------------------------------------------------
+  # ai-hardcoded-secret: 硬编码密钥/Token
+  # ------------------------------------------------------------------
+  - id: ai-hardcoded-secret
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $KEY = "AKIA..."
+          - pattern: |
+              $KEY = "sk-..."
+          - pattern: |
+              $KEY = "ghp_..."
+          - pattern: |
+              $KEY = "xoxb-..."
+          - pattern: |
+              $KEY = "glpat-..."
+      - pattern-not-inside: |
+          // test ...
+      - pattern-not-inside: |
+          /* test ... */
+    message: >
+      Hardcoded secret or API key detected. Use environment variables or a
+      secrets manager instead.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: ["CWE-798"]
+      confidence: HIGH
+      impact: HIGH
+
+  - id: ai-hardcoded-secret-assignment
+    patterns:
+      - pattern-either:
+          - pattern: |
+              const $SECRET = "$VALUE"
+          - pattern: |
+              let $SECRET = "$VALUE"
+          - pattern: |
+              var $SECRET = "$VALUE"
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: (?i)(api_key|apikey|api_secret|secret_key|access_token|auth_token|password|private_key)
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: .{8,}
+    message: >
+      Variable name suggests a secret and is assigned a hardcoded string
+      literal. Use environment variables or a secrets manager.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: ["CWE-798"]
+      confidence: MEDIUM
+      impact: HIGH
+
+  # ------------------------------------------------------------------
+  # ai-insecure-random: Math.random() 用于安全场景
+  # ------------------------------------------------------------------
+  - id: ai-insecure-random
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $TOKEN = ... Math.random() ...
+          - pattern: |
+              $SECRET = ... Math.random() ...
+          - pattern: |
+              $ID = ... Math.random().toString(36) ...
+    message: >
+      Math.random() is not cryptographically secure. Use
+      crypto.randomUUID(), crypto.randomBytes(), or crypto.getRandomValues()
+      for tokens, secrets, or session identifiers.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: ["CWE-330"]
+      confidence: MEDIUM
+      impact: MEDIUM
+
+  # ------------------------------------------------------------------
+  # ai-missing-input-validation: API handler 缺少输入校验
+  # ------------------------------------------------------------------
+  - id: ai-missing-input-validation
+    patterns:
+      - pattern: |
+          $APP.$METHOD($PATH, async ($REQ, $RES) => {
+            ...
+            $REQ.body.$FIELD
+            ...
+          })
+      - pattern-not: |
+          $APP.$METHOD($PATH, async ($REQ, $RES) => {
+            ...
+            $VALIDATE(...)
+            ...
+          })
+      - pattern-not: |
+          $APP.$METHOD($PATH, async ($REQ, $RES) => {
+            ...
+            $SCHEMA.parse(...)
+            ...
+          })
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: (post|put|patch|delete)
+    message: >
+      API handler accesses request body without apparent input validation.
+      Validate and sanitize all inputs using a schema library (e.g., zod,
+      joi, yup) before processing.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: ["CWE-20"]
+      confidence: LOW
+      impact: MEDIUM
+
+  # ------------------------------------------------------------------
+  # ai-unsafe-deserialization: eval / pickle.loads / yaml.load
+  # ------------------------------------------------------------------
+  - id: ai-unsafe-deserialization-js
+    patterns:
+      - pattern-either:
+          - pattern: eval($INPUT)
+          - pattern: eval(`...${$INPUT}...`)
+          - pattern: new Function($INPUT)
+          - pattern: new Function(`...${$INPUT}...`)
+      - pattern-not-inside: |
+          // safe: ...
+    message: >
+      Unsafe deserialization or code execution detected. Never pass
+      untrusted input to eval() or new Function(). Use JSON.parse() or a
+      safe alternative.
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: ["CWE-502"]
+      confidence: HIGH
+      impact: HIGH
+
+  - id: ai-unsafe-deserialization-python
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: pickle.load(...)
+          - pattern: yaml.load($DATA)
+          - pattern: yaml.load($DATA, ...)
+      - pattern-not: yaml.load($DATA, Loader=yaml.SafeLoader)
+      - pattern-not: yaml.safe_load(...)
+    message: >
+      Unsafe deserialization: pickle.loads() or yaml.load() without
+      SafeLoader can execute arbitrary code. Use yaml.safe_load() and avoid
+      pickle for untrusted data.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: ["CWE-502"]
+      confidence: HIGH
+      impact: HIGH
+
+  # ------------------------------------------------------------------
+  # ai-permissive-cors: cors({ origin: "*" })
+  # ------------------------------------------------------------------
+  - id: ai-permissive-cors
+    patterns:
+      - pattern-either:
+          - pattern: cors({ origin: "*" })
+          - pattern: cors({ origin: "*", ... })
+          - pattern: |
+              $RES.setHeader("Access-Control-Allow-Origin", "*")
+          - pattern: |
+              $RES.header("Access-Control-Allow-Origin", "*")
+    message: >
+      Wildcard CORS origin allows any website to make cross-origin requests.
+      Restrict to specific trusted origins in production.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: ["CWE-942"]
+      confidence: HIGH
+      impact: MEDIUM
+
+  # ------------------------------------------------------------------
+  # ai-empty-catch: 空 catch 块
+  # ------------------------------------------------------------------
+  - id: ai-empty-catch
+    patterns:
+      - pattern: |
+          try { ... } catch($ERR) { }
+    message: >
+      Empty catch block silently swallows errors. At minimum, log the error
+      or re-throw it. Silent failures make debugging extremely difficult.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: correctness
+      cwe: ["CWE-390"]
+      confidence: HIGH
+      impact: MEDIUM
+
+  # ------------------------------------------------------------------
+  # ai-console-in-production: 生产代码中的 console.log
+  # ------------------------------------------------------------------
+  - id: ai-console-in-production
+    patterns:
+      - pattern-either:
+          - pattern: console.log(...)
+          - pattern: console.debug(...)
+          - pattern: console.info(...)
+      - pattern-not-inside: |
+          if (process.env.NODE_ENV !== "production") { ... }
+      - pattern-not-inside: |
+          if ($DEBUG) { ... }
+    paths:
+      include:
+        - src/
+        - apps/
+        - packages/
+      exclude:
+        - "**/*.test.*"
+        - "**/*.spec.*"
+        - "**/__tests__/**"
+        - "**/scripts/**"
+        - "**/cli/**"
+    message: >
+      console.log/debug/info detected in production code. Use a structured
+      logger (e.g., pino, winston) instead, which supports log levels,
+      formats, and transports.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: best-practice
+      confidence: MEDIUM
+      impact: LOW

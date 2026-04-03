@@ -1,0 +1,172 @@
+name: AI rules & architecture
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-ai-rules-sync:
+    name: AI rules sync (drift)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Regenerate AI tool configuration from .ai sources
+        run: node .ai/tooling/sync.js
+
+      - name: Verify generated files match committed versions
+        run: git diff --exit-code -- .cursorrules CLAUDE.md .vscode/settings.json
+
+  architecture-guardrails:
+    name: Architecture guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate module boundaries with dependency-cruiser
+        shell: bash
+        run: |
+          set -euo pipefail
+          dirs=()
+          for d in apps/web apps/api packages/ui packages/shared packages/db src; do
+            if [ -d "$d" ]; then
+              dirs+=("$d")
+            fi
+          done
+          if [ "${#dirs[@]}" -eq 0 ]; then
+            echo "No apps/, packages/, or src/ trees found; skipping dependency-cruiser."
+            exit 0
+          fi
+          npx --yes dependency-cruiser@16 --validate --config .dependency-cruiser.cjs "${dirs[@]}"
+
+  catalog-freshness:
+    name: Catalog freshness
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify exported hooks and UI components are listed in .ai/catalog
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { execSync } = require("child_process");
+          const fs = require("fs");
+          const path = require("path");
+
+          const root = process.cwd();
+
+          function gitLsFiles() {
+            try {
+              return execSync("git ls-files", { encoding: "utf8", cwd: root })
+                .trim()
+                .split("\n")
+                .filter(Boolean);
+            } catch {
+              return [];
+            }
+          }
+
+          function readUtf8(rel) {
+            return fs.readFileSync(path.join(root, rel), "utf8");
+          }
+
+          function hookSourceFiles(files) {
+            const re =
+              /^(apps\/web\/src\/features\/[^/]+\/hooks\/.+|packages\/(ui|shared)\/src\/hooks\/.+)\.[cm]?[jt]sx?$/;
+            return files.filter((f) => re.test(f));
+          }
+
+          function extractHookNames(content) {
+            const names = new Set();
+            let m;
+            const rFn = /^export (?:async )?function (use[A-Za-z0-9_]+)/gms;
+            while ((m = rFn.exec(content))) names.add(m[1]);
+            const rConst = /^export const (use[A-Za-z0-9_]+)\s*=/gms;
+            while ((m = rConst.exec(content))) names.add(m[1]);
+            const rBr = /^export \{([^}]+)\}/gms;
+            while ((m = rBr.exec(content))) {
+              m[1].split(",").forEach((part) => {
+                const n = part.trim().split(/\s+as\s+/)[0].trim();
+                if (n.startsWith("use")) names.add(n);
+              });
+            }
+            return names;
+          }
+
+          function componentPackageDirs(files) {
+            const set = new Set();
+            for (const f of files) {
+              const m = f.match(/^packages\/ui\/src\/components\/([^/]+)\//);
+              if (m) set.add(m[1]);
+            }
+            return [...set];
+          }
+
+          function catalogMentionsName(catalogMd, name) {
+            const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            return new RegExp("###\\s+`" + escaped + "`", "m").test(catalogMd);
+          }
+
+          const files = gitLsFiles();
+          const hooksMd = readUtf8(".ai/catalog/hooks.md");
+          const componentsMd = readUtf8(".ai/catalog/components.md");
+          const missing = [];
+
+          for (const f of hookSourceFiles(files)) {
+            const abs = path.join(root, f);
+            if (!fs.existsSync(abs)) continue;
+            const content = fs.readFileSync(abs, "utf8");
+            for (const name of extractHookNames(content)) {
+              if (!catalogMentionsName(hooksMd, name)) {
+                missing.push({ kind: "hook", name, file: f });
+              }
+            }
+          }
+
+          for (const dir of componentPackageDirs(files)) {
+            if (!catalogMentionsName(componentsMd, dir)) {
+              missing.push({
+                kind: "component",
+                name: dir,
+                file: `packages/ui/src/components/${dir}/`,
+              });
+            }
+          }
+
+          if (missing.length) {
+            console.error(
+              "[catalog-freshness] New or undocumented exports — update .ai/catalog/hooks.md or components.md:"
+            );
+            for (const x of missing) {
+              console.error(`  - ${x.kind} \`${x.name}\` (${x.file})`);
+            }
+            process.exit(1);
+          }
+
+          console.log(
+            "[catalog-freshness] OK — all exported hooks and packages/ui components are documented in catalog."
+          );
+          NODE

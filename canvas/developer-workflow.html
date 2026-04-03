@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 协作开发 — 开发者日常工作流</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0e17;
+  --surface: #111827;
+  --surface-2: #1a2332;
+  --border: #1e3a5f;
+  --accent: #38bdf8;
+  --accent-dim: #0c4a6e;
+  --green: #34d399;
+  --green-dim: #064e3b;
+  --orange: #fb923c;
+  --orange-dim: #7c2d12;
+  --red: #f87171;
+  --red-dim: #7f1d1d;
+  --purple: #a78bfa;
+  --purple-dim: #4c1d95;
+  --text: #e2e8f0;
+  --text-dim: #64748b;
+  --text-muted: #475569;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Noto Sans SC', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+code, .mono { font-family: 'JetBrains Mono', monospace; }
+
+.hero {
+  padding: 60px 40px 40px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  top: -200px; left: 50%; transform: translateX(-50%);
+  width: 800px; height: 800px;
+  background: radial-gradient(circle, rgba(56,189,248,0.08) 0%, transparent 70%);
+  pointer-events: none;
+}
+.hero h1 {
+  font-size: 2.4rem;
+  font-weight: 900;
+  letter-spacing: -1px;
+  background: linear-gradient(135deg, var(--accent), var(--purple));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.hero p { color: var(--text-dim); margin-top: 8px; font-size: 1.05rem; }
+
+.tabs {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 20px;
+  margin: 30px auto 0;
+  max-width: 900px;
+  flex-wrap: wrap;
+}
+.tab {
+  padding: 10px 22px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-dim);
+  border-radius: 8px 8px 0 0;
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 500;
+  transition: all 0.2s;
+  user-select: none;
+}
+.tab:hover { background: var(--surface-2); color: var(--text); }
+.tab.active {
+  background: var(--surface-2);
+  color: var(--accent);
+  border-bottom-color: var(--surface-2);
+  font-weight: 700;
+}
+
+.panel-container {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 0 20px 60px;
+}
+.panel {
+  display: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 0 12px 12px 12px;
+  padding: 36px;
+  animation: fadeIn 0.3s ease;
+}
+.panel.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.panel h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 20px;
+  color: var(--accent);
+  display: flex; align-items: center; gap: 10px;
+}
+.panel h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 24px 0 12px;
+  color: var(--text);
+  padding-left: 12px;
+  border-left: 3px solid var(--accent);
+}
+
+.step-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.step {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.step-num {
+  flex-shrink: 0;
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 0.9rem;
+  background: var(--accent-dim);
+  color: var(--accent);
+  border: 2px solid var(--accent);
+}
+.step-content {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+.step-content h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.step-content p { font-size: 0.9rem; color: var(--text-dim); }
+
+.cmd {
+  display: block;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin: 8px 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82rem;
+  color: var(--green);
+  overflow-x: auto;
+  white-space: pre;
+}
+.cmd .comment { color: var(--text-muted); }
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-right: 4px;
+}
+.badge-green { background: var(--green-dim); color: var(--green); }
+.badge-orange { background: var(--orange-dim); color: var(--orange); }
+.badge-red { background: var(--red-dim); color: var(--red); }
+.badge-purple { background: var(--purple-dim); color: var(--purple); }
+
+.file-tree {
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  line-height: 1.9;
+  color: var(--text-dim);
+  margin: 12px 0;
+  overflow-x: auto;
+}
+.file-tree .dir { color: var(--accent); font-weight: 600; }
+.file-tree .file { color: var(--text-dim); }
+.file-tree .highlight { color: var(--green); font-weight: 600; }
+.file-tree .note { color: var(--orange); font-style: italic; }
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  transition: border-color 0.2s;
+}
+.card:hover { border-color: var(--accent); }
+.card h4 { font-size: 0.95rem; margin-bottom: 6px; }
+.card p { font-size: 0.82rem; color: var(--text-dim); }
+
+.tip {
+  background: rgba(56,189,248,0.06);
+  border-left: 3px solid var(--accent);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 12px 0;
+  font-size: 0.88rem;
+  color: var(--text-dim);
+}
+.tip strong { color: var(--accent); }
+
+.warn {
+  background: rgba(248,113,113,0.06);
+  border-left: 3px solid var(--red);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 12px 0;
+  font-size: 0.88rem;
+  color: var(--text-dim);
+}
+.warn strong { color: var(--red); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 0.85rem;
+}
+th {
+  background: var(--surface);
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 2px solid var(--border);
+  color: var(--accent);
+  font-weight: 600;
+}
+td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+}
+tr:hover td { background: rgba(56,189,248,0.03); }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <h1>AI 协作开发 — 日常工作流</h1>
+  <p>从接到任务到代码合入主干，每一步该怎么做</p>
+</div>
+
+<div class="tabs">
+  <div class="tab active" onclick="showPanel(0)">0 项目接入</div>
+  <div class="tab" onclick="showPanel(1)">1 接到任务</div>
+  <div class="tab" onclick="showPanel(2)">2 编码</div>
+  <div class="tab" onclick="showPanel(3)">3 提交</div>
+  <div class="tab" onclick="showPanel(4)">4 创建 PR</div>
+  <div class="tab" onclick="showPanel(5)">5 Code Review</div>
+  <div class="tab" onclick="showPanel(6)">6 维护知识库</div>
+</div>
+
+<div class="panel-container">
+
+<!-- ============ PANEL 0: 项目接入 ============ -->
+<div class="panel active" id="p0">
+<h2>📦 项目初次接入</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">将治理框架接入你的现有项目，只需 3 步。</p>
+
+<div class="step-flow">
+<div class="step">
+  <div class="step-num">1</div>
+  <div class="step-content">
+    <h4>复制 .ai/ 目录到项目根目录</h4>
+    <p>将整个 <code>.ai/</code> 文件夹复制到你的项目中，然后根据实际情况修改内容：</p>
+    <div class="cmd"><span class="comment"># 复制框架到你的项目</span>
+cp -r ai-collab-governance/.ai  your-project/.ai
+
+<span class="comment"># 编辑项目总纲 — 这是最重要的一步</span>
+code your-project/.ai/CONTEXT.md</div>
+    <p>必须修改的文件：<code>CONTEXT.md</code>（项目信息）、<code>GLOSSARY.md</code>（业务术语）、<code>rules/</code>（技术栈规范）</p>
+  </div>
+</div>
+
+<div class="step">
+  <div class="step-num">2</div>
+  <div class="step-content">
+    <h4>运行同步脚本，生成 AI 工具配置</h4>
+    <div class="cmd"><span class="comment"># 从 .ai/ 知识库一键生成所有 AI 工具配置</span>
+node .ai/tooling/sync.js
+
+<span class="comment"># 生成结果：</span>
+<span class="comment">#   .cursorrules          ← Cursor 规则</span>
+<span class="comment">#   CLAUDE.md             ← Claude Code 规则</span>
+<span class="comment">#   .vscode/settings.json ← Copilot 规则</span></div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="step-num">3</div>
+  <div class="step-content">
+    <h4>提交到 Git，全团队共享</h4>
+    <div class="cmd">git add .ai/ .cursorrules CLAUDE.md .vscode/settings.json
+git commit -m "chore: add AI collaboration governance framework"
+git push</div>
+    <p>所有人拉取后，每个人的 AI 工具都会自动加载统一的规则。</p>
+  </div>
+</div>
+</div>
+
+<div class="tip"><strong>提示：</strong>团队成员无论使用 Cursor、Copilot 还是 Claude Code，都会自动获取统一的项目上下文和规则，因为 sync.js 为每个工具生成了对应的配置文件。</div>
+</div>
+
+<!-- ============ PANEL 1: 接到任务 ============ -->
+<div class="panel" id="p1">
+<h2>📋 接到任务后</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">开始编码之前，先确认 AI 使用策略和项目上下文。</p>
+
+<h3>第一步：查看任务的 AI 策略标签</h3>
+<table>
+  <tr>
+    <th>标签</th><th>含义</th><th>AI 使用方式</th>
+  </tr>
+  <tr>
+    <td><span class="badge badge-green">ai-first</span></td>
+    <td>重复性任务</td>
+    <td>充分用 AI 生成，人工审查</td>
+  </tr>
+  <tr>
+    <td><span class="badge badge-orange">ai-assisted</span></td>
+    <td>需要工程判断</td>
+    <td>AI 提供参考，人类主导</td>
+  </tr>
+  <tr>
+    <td><span class="badge badge-red">human-only</span></td>
+    <td>安全关键/架构决策</td>
+    <td>禁止使用 AI 生成代码</td>
+  </tr>
+  <tr>
+    <td><span class="badge badge-purple">learning</span></td>
+    <td>成长型任务</td>
+    <td>禁用 AI，自己动手学习</td>
+  </tr>
+</table>
+
+<h3>第二步：阅读相关上下文文件</h3>
+<p style="color:var(--text-dim);">在 Cursor 中打开以下文件，AI 会自动读取 <code>.cursorrules</code>。但手动浏览这些文件能帮你更好地引导 AI：</p>
+<div class="card-grid">
+  <div class="card">
+    <h4>📄 .ai/CONTEXT.md</h4>
+    <p>项目整体背景、技术栈、团队分工</p>
+  </div>
+  <div class="card">
+    <h4>📄 .ai/catalog/hooks.md</h4>
+    <p>已有的可复用 Hooks，避免重复造轮子</p>
+  </div>
+  <div class="card">
+    <h4>📄 .ai/catalog/components.md</h4>
+    <p>已有的 UI 组件清单</p>
+  </div>
+  <div class="card">
+    <h4>📄 .ai/guardrails/migration-status.md</h4>
+    <p>正在进行的迁移，避免开倒车</p>
+  </div>
+</div>
+
+<h3>第三步：检查领域规则</h3>
+<p style="color:var(--text-dim);">如果任务涉及特定业务模块（如订单），查看该模块的专属规则：</p>
+<div class="cmd"><span class="comment"># 查看该模块是否有专属 AI 规则</span>
+cat features/orders/.ai-rules.md</div>
+
+<div class="warn"><strong>注意：</strong>如果任务标记为 <span class="badge badge-red">human-only</span>，从这里开始就不应使用 AI 生成代码。鉴权、加密、核心架构设计属于此类。</div>
+</div>
+
+<!-- ============ PANEL 2: 编码 ============ -->
+<div class="panel" id="p2">
+<h2>💻 AI 辅助编码</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">编码时让 AI 生成高质量代码的关键习惯。</p>
+
+<h3>习惯 1：先查 catalog，再写 prompt</h3>
+<div class="tip"><strong>核心原则：</strong>每次让 AI 生成代码前，先花 30 秒查看 <code>.ai/catalog/</code>。如果已有类似的 Hook/组件/工具函数，直接用，不要让 AI 重新造一个。</div>
+
+<div class="cmd"><span class="comment"># 好的 prompt 示例</span>
+"使用项目已有的 usePaginatedQuery hook（见 catalog/hooks.md）
+ 实现订单列表页面，遵循 catalog/patterns.md 中的列表页标准结构"
+
+<span class="comment"># 差的 prompt 示例</span>
+"帮我写一个订单列表页面"  <span class="comment">← AI 会自己造分页逻辑</span></div>
+
+<h3>习惯 2：增量审查，不要一次性接受</h3>
+<p style="color:var(--text-dim);">禁止"让 AI 写完整个文件再看"。正确做法：</p>
+<div class="step-flow">
+  <div class="step">
+    <div class="step-num" style="background:var(--green-dim);color:var(--green);border-color:var(--green);">A</div>
+    <div class="step-content">
+      <h4>AI 生成一个函数 / 一段逻辑</h4>
+      <p>让 AI 一次只生成一个函数或一个逻辑段落</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num" style="background:var(--orange-dim);color:var(--orange);border-color:var(--orange);">B</div>
+    <div class="step-content">
+      <h4>你审查：理解每一行</h4>
+      <p>确认逻辑正确、符合项目规范、没有幻觉 API</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num" style="background:var(--purple-dim);color:var(--purple);border-color:var(--purple);">C</div>
+    <div class="step-content">
+      <h4>继续下一段</h4>
+      <p>确认无误后，再让 AI 生成下一段</p>
+    </div>
+  </div>
+</div>
+
+<h3>习惯 3：关键检查点</h3>
+<p style="color:var(--text-dim);">AI 生成的代码中，重点检查以下容易出错的地方：</p>
+<table>
+  <tr><th>检查项</th><th>AI 常犯的错误</th></tr>
+  <tr><td>import 语句</td><td>引入了项目没有的包，或引入了禁止列表中的包（如 axios、moment）</td></tr>
+  <tr><td>错误处理</td><td>空 catch 块、console.error 后静默、未使用 AppError</td></tr>
+  <tr><td>数据获取</td><td>用 useEffect+useState 而不是 TanStack Query</td></tr>
+  <tr><td>依赖方向</td><td>跨 feature import、前端引用 db 包</td></tr>
+  <tr><td>硬编码值</td><td>超时时间、重试次数、URL 等应该从配置读取</td></tr>
+  <tr><td>安全</td><td>SQL 拼接、缺少输入校验、硬编码密钥</td></tr>
+</table>
+
+<h3>习惯 4：如果修改核心模块</h3>
+<div class="cmd"><span class="comment"># 核心模块文件头部会有 @ai-directive 注释</span>
+<span class="comment">/**</span>
+<span class="comment"> * @ai-directive 此文件为核心金额计算模块</span>
+<span class="comment"> * - 所有函数必须保持纯函数</span>
+<span class="comment"> * - 新增函数必须附带至少 3 个边界 case 的测试</span>
+<span class="comment"> * - 禁止引入浮点数直接运算</span>
+<span class="comment"> */</span></div>
+<p style="color:var(--text-dim);">看到这类指令时，必须严格遵守，并在 prompt 中提醒 AI 注意这些约束。</p>
+</div>
+
+<!-- ============ PANEL 3: 提交 ============ -->
+<div class="panel" id="p3">
+<h2>📝 提交代码</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">commit 时需要标注 AI 使用情况。Pre-commit hook 会自动执行检查。</p>
+
+<h3>Commit Message 格式</h3>
+<div class="cmd"><span class="comment"># 使用了 AI 辅助的 commit</span>
+git commit -m "feat(orders): add batch export functionality
+
+Implement CSV/Excel export for order list with progress tracking.
+
+AI-Assisted: cursor/generation
+AI-Scope: export utility functions, CSV formatting logic
+Human-Review: business validation rules, error handling, progress UI"
+
+<span class="comment"># 未使用 AI 的 commit</span>
+git commit -m "fix(auth): resolve token refresh race condition
+
+AI-Assisted: none"</div>
+
+<h3>Pre-commit Hook 自动执行</h3>
+<p style="color:var(--text-dim);">每次 <code>git commit</code> 时，hook 自动执行以下检查：</p>
+<div class="step-flow">
+  <div class="step">
+    <div class="step-num">1</div>
+    <div class="step-content">
+      <h4>Lint + Format</h4>
+      <p>ESLint + Prettier 自动修复格式问题</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num">2</div>
+    <div class="step-content">
+      <h4>规则同步检查</h4>
+      <p>如果你修改了 <code>.ai/</code> 下的文件，自动重新生成 .cursorrules 等配置</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num">3</div>
+    <div class="step-content">
+      <h4>防止直接编辑生成文件</h4>
+      <p>如果你直接修改了 .cursorrules 而没有改 .ai/ 源文件，commit 会被阻止</p>
+    </div>
+  </div>
+</div>
+
+<div class="tip"><strong>规则变更的正确流程：</strong>修改 <code>.ai/rules/</code> 下的源文件 → 运行 <code>npm run ai:sync</code> → 一起提交。禁止直接编辑 <code>.cursorrules</code>。</div>
+</div>
+
+<!-- ============ PANEL 4: 创建 PR ============ -->
+<div class="panel" id="p4">
+<h2>🔀 创建 Pull Request</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">PR 模板会引导你填写 AI 使用声明和架构合规检查。</p>
+
+<h3>PR 模板必填项</h3>
+<div class="file-tree">
+<span class="dir">## AI 辅助声明 (必填)</span>
+
+<span class="highlight">- [x] 本次变更**部分使用** AI 辅助</span>
+<span class="file">- 使用的工具: Cursor + Claude</span>
+<span class="file">- AI 生成的主要文件: src/features/orders/components/OrderExport/</span>
+<span class="file">- 人工修改的部分: 业务校验逻辑、错误处理、进度条 UI</span>
+<span class="file">- 为什么信任: 手动测试了导出流程，验证了 CSV 格式正确性</span>
+
+<span class="dir">## 架构合规检查</span>
+<span class="highlight">- [x] 未引入禁止依赖</span>
+<span class="highlight">- [x] 未违反依赖方向</span>
+<span class="highlight">- [x] 使用了 catalog 中已有的 usePaginatedQuery hook</span>
+<span class="file">- [ ] 新增的 useExportProgress hook 已更新到 catalog</span> <span class="note">← 别忘了更新!</span>
+</div>
+
+<h3>CI 自动执行的 4 个阶段</h3>
+<table>
+  <tr><th>阶段</th><th>耗时</th><th>检查内容</th></tr>
+  <tr><td><span class="badge badge-green">Stage 1</span> 快速检查</td><td>&lt; 2 min</td><td>Lint、TypeCheck、密钥检测、PR 体积</td></tr>
+  <tr><td><span class="badge badge-green">Stage 2</span> 测试</td><td>&lt; 10 min</td><td>单元测试、集成测试、覆盖率 ≥ 80%</td></tr>
+  <tr><td><span class="badge badge-orange">Stage 3</span> 安全扫描</td><td>并行</td><td>Semgrep AI 反模式、Trivy 依赖、许可证</td></tr>
+  <tr><td><span class="badge badge-red">Stage 4</span> 深度分析</td><td>仅 Tier 3</td><td>变异测试、复杂度增量检查</td></tr>
+</table>
+
+<div class="warn"><strong>PR 体积限制：</strong>AI 生成代码的 PR 超过 400 行新增会收到警告，超过 800 行会被阻断。请拆分为更小的 PR。</div>
+</div>
+
+<!-- ============ PANEL 5: Code Review ============ -->
+<div class="panel" id="p5">
+<h2>👀 Code Review</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">Review AI 生成的代码需要特别关注的点。</p>
+
+<h3>Reviewer 的 4 层检查清单</h3>
+<div class="step-flow">
+  <div class="step">
+    <div class="step-num" style="background:var(--red-dim);color:var(--red);border-color:var(--red);">!</div>
+    <div class="step-content">
+      <h4>语义正确性 (Critical)</h4>
+      <p>代码是否真正解决了问题？边界行为是否正确？并发是否安全？有没有"看似合理的硬编码"？</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num" style="background:var(--orange-dim);color:var(--orange);border-color:var(--orange);">⚡</div>
+    <div class="step-content">
+      <h4>架构一致性 (High)</h4>
+      <p>是否复用了已有资产？依赖方向正确？错误处理策略一致？有没有引入新依赖？</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num" style="background:var(--purple-dim);color:var(--purple);border-color:var(--purple);">🤖</div>
+    <div class="step-content">
+      <h4>AI 特有反模式 (High)</h4>
+      <p>幻觉 API？注释与代码不一致？过度工程？SQL 拼接？示例代码残留？类型断言滥用？</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num" style="background:var(--green-dim);color:var(--green);border-color:var(--green);">🔒</div>
+    <div class="step-content">
+      <h4>安全审查 (Critical)</h4>
+      <p>输入校验？SQL 注入？XSS？硬编码凭证？CORS 配置？</p>
+    </div>
+  </div>
+</div>
+
+<h3>理解度挑战（对 AI 主导的 PR）</h3>
+<p style="color:var(--text-dim);">当 PR 标记为 L2/L3（AI 生成占比高）时，Reviewer 应提出 2-3 个理解度问题：</p>
+<div class="file-tree">
+<span class="dir">### AI Review Point 🤖</span>
+<span class="file">位置: src/features/orders/hooks/useOrderExport.ts:23-45</span>
+
+<span class="highlight">理解度挑战:</span>
+<span class="file">1. 如果导出过程中网络断开，retry 逻辑如何恢复？</span>
+<span class="file">2. 并发导出同一个订单会发生什么？</span>
+<span class="file">3. 为什么 chunk size 设为 1000 而不是其他值？</span>
+
+<span class="note">@提交者 请回答以上问题。</span>
+</div>
+
+<div class="tip"><strong>核心原则：</strong>提交者必须能解释 AI 生成的每一行代码。如果回答不出来，应该要求手动重写该段代码。</div>
+</div>
+
+<!-- ============ PANEL 6: 维护知识库 ============ -->
+<div class="panel" id="p6">
+<h2>🔄 维护 .ai/ 知识库</h2>
+<p style="color:var(--text-dim);margin-bottom:20px;">知识库需要持续更新，否则 AI 的规则会过时。</p>
+
+<h3>什么时候需要更新？</h3>
+<table>
+  <tr><th>触发事件</th><th>更新什么</th></tr>
+  <tr><td>新增了可复用 Hook/组件/工具函数</td><td><code>.ai/catalog/</code> 对应清单</td></tr>
+  <tr><td>做出了架构决策（如选型、迁移）</td><td><code>.ai/adr/</code> 新增 ADR 记录</td></tr>
+  <tr><td>开始或完成了一项迁移</td><td><code>.ai/guardrails/migration-status.md</code></td></tr>
+  <tr><td>引入或禁止了某个技术</td><td><code>.ai/guardrails/tech-constraints.md</code></td></tr>
+  <tr><td>调整了编码规范</td><td><code>.ai/rules/</code> 对应规则文件</td></tr>
+  <tr><td>新的业务概念上线</td><td><code>.ai/GLOSSARY.md</code></td></tr>
+  <tr><td>团队分工变更</td><td><code>.ai/CONTEXT.md</code></td></tr>
+</table>
+
+<h3>更新流程</h3>
+<div class="cmd"><span class="comment"># 1. 编辑 .ai/ 下的源文件</span>
+code .ai/catalog/hooks.md   <span class="comment"># 添加新 Hook 到清单</span>
+
+<span class="comment"># 2. 重新生成 AI 工具配置</span>
+npm run ai:sync
+
+<span class="comment"># 3. 一起提交（pre-commit hook 也会自动同步）</span>
+git add .ai/ .cursorrules CLAUDE.md
+git commit -m "chore: update AI catalog with new useExportProgress hook"</div>
+
+<h3>月度维护 Checklist</h3>
+<div class="card-grid">
+  <div class="card">
+    <h4>📋 Catalog 审计</h4>
+    <p>检查 catalog 清单是否与实际代码一致，删除已废弃的条目，添加遗漏的条目</p>
+  </div>
+  <div class="card">
+    <h4>📋 迁移进度更新</h4>
+    <p>更新 migration-status.md 中各项迁移的完成百分比</p>
+  </div>
+  <div class="card">
+    <h4>📋 规则有效性检查</h4>
+    <p>Review 近期 PR 中的违规情况，判断是否需要调整规则</p>
+  </div>
+  <div class="card">
+    <h4>📋 AI 代码审计报告</h4>
+    <p>查看自动生成的月度审计 Issue，处理标记的问题</p>
+  </div>
+</div>
+
+<div class="tip"><strong>谁来维护？</strong>知识库的变更走正常 PR 流程，任何人都可以提 PR 更新。建议指定一个 "AI Governance Owner"（通常是 Tech Lead）做最终审批。</div>
+</div>
+
+</div><!-- panel-container -->
+
+<script>
+function showPanel(idx) {
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  document.querySelectorAll('.panel').forEach((p, i) => p.classList.toggle('active', i === idx));
+}
+</script>
+</body>
+</html>

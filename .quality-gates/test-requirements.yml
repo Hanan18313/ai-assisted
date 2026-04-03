@@ -1,0 +1,120 @@
+# ==============================================================================
+# Test Requirements Configuration
+# Layer 2 Quality Gates — AI Collaboration Governance
+# ==============================================================================
+
+coverage:
+  global:
+    lines: 80
+    branches: 80
+    functions: 80
+    statements: 80
+
+  ai-generated:
+    lines: 90
+    branches: 90
+    functions: 90
+    statements: 90
+    description: >
+      AI 生成的代码必须达到更高的覆盖率门槛，因为 AI 代码更容易
+      包含边界条件遗漏和未处理的错误路径。
+
+  critical-paths:
+    lines: 95
+    branches: 95
+    functions: 95
+    statements: 95
+    paths:
+      - src/auth/**
+      - src/payment/**
+      - src/crypto/**
+      - src/api/middleware/auth*
+      - src/services/billing/**
+    description: >
+      认证、支付、加密等关键路径要求近乎完整的测试覆盖。
+
+required-test-types:
+  unit:
+    required: true
+    naming: "**/*.test.{ts,tsx,js,jsx}"
+    description: 每个模块/函数必须有对应的单元测试
+    minimum-per-module: 1
+
+  boundary:
+    required: true
+    naming: "**/*.boundary.test.{ts,tsx,js,jsx}"
+    description: >
+      必须覆盖边界条件：空值、零值、最大/最小值、空数组、超长字符串、
+      Unicode 特殊字符、并发竞态等。
+    examples:
+      - 空输入 / null / undefined
+      - 整数溢出 / 浮点精度
+      - 空数组 / 超大数组
+      - SQL 注入载荷
+      - XSS 载荷
+
+  error-path:
+    required: true
+    naming: "**/*.error.test.{ts,tsx,js,jsx}"
+    description: >
+      每个 try/catch、错误处理分支、Promise rejection 必须有
+      对应测试，验证错误被正确捕获、记录和传播。
+
+  integration:
+    required: true
+    naming: "**/*.integration.test.{ts,tsx,js,jsx}"
+    config: vitest.integration.config.ts
+    description: >
+      跨模块/跨服务的交互必须有集成测试。至少覆盖主要的
+      API 路由和数据库交互。
+
+  contract:
+    required: true
+    naming: "**/*.contract.test.{ts,tsx,js,jsx}"
+    description: >
+      所有对外 API（REST/GraphQL/gRPC）必须有契约测试，确保
+      接口变更不会破坏消费者。
+
+test-isolation:
+  ai-implementation-test-separation:
+    enabled: true
+    description: >
+      AI 不应在同一 commit 中同时生成实现代码和测试代码。
+      测试应由不同的上下文（人工审查后或独立 AI 会话）生成，
+      以避免实现偏见导致测试遗漏。
+    enforcement: warn
+    rule: >
+      如果一个 commit 同时包含 src/ 下的新文件和对应的 .test. 文件，
+      且 commit message 包含 AI 生成标记，则触发警告。
+
+  test-independence:
+    enabled: true
+    description: 测试之间不应有执行顺序依赖
+    rules:
+      - 禁止共享可变状态
+      - 每个测试用例必须独立设置和清理
+      - 数据库测试必须使用事务回滚或独立数据集
+
+  mock-boundaries:
+    enabled: true
+    description: Mock 边界规则
+    rules:
+      - 仅在模块边界处使用 mock
+      - 禁止 mock 被测模块的内部方法
+      - 集成测试中尽量使用真实依赖
+
+quality-metrics:
+  mutation-score:
+    minimum: 60
+    target: 80
+    description: >
+      Stryker 变异测试分数。低于最小值阻断，目标值以上为优秀。
+
+  test-to-code-ratio:
+    minimum: 0.8
+    description: 测试代码行数 / 实现代码行数
+
+  flaky-test-tolerance:
+    max-flaky-percentage: 2
+    description: >
+      Flaky 测试占比超过 2% 时阻断合并，必须修复或隔离。

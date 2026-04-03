@@ -1,0 +1,273 @@
+name: Tech debt metrics
+
+on:
+  push:
+    branches: [main, master]
+  schedule:
+    # 每周一 08:00 UTC
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tech-debt:
+    name: Collect tech debt signals
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cyclomatic-style complexity (inline analyzer)
+        id: complexity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("fs");
+          const path = require("path");
+
+          const exts = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+          const skipDirs = new Set([
+            "node_modules",
+            "dist",
+            "build",
+            ".git",
+            "coverage",
+            ".next",
+          ]);
+
+          function walk(dir, out = []) {
+            let entries = [];
+            try {
+              entries = fs.readdirSync(dir, { withFileTypes: true });
+            } catch {
+              return out;
+            }
+            for (const ent of entries) {
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) {
+                if (skipDirs.has(ent.name)) continue;
+                walk(p, out);
+              } else {
+                const ext = path.extname(ent.name);
+                if (exts.has(ext)) out.push(p);
+              }
+            }
+            return out;
+          }
+
+          /**
+           * 近似圈复杂度：每个函数从 1 起算，按决策点累加（启发式，兼容无 lizard 环境）。
+           */
+          function cyclomaticApprox(source) {
+            let score = 1;
+            const rules = [
+              /\bif\s*\(/g,
+              /\belse\s+if\s*\(/g,
+              /\bfor\s*\(/g,
+              /\bfor\s+await\s*\(/g,
+              /\bwhile\s*\(/g,
+              /\bcase\s+/g,
+              /\bcatch\s*\(/g,
+              /\?\s*[^:]+\s*:/g,
+            ];
+            for (const re of rules) {
+              re.lastIndex = 0;
+              let m;
+              while ((m = re.exec(source))) {
+                score += 1;
+              }
+            }
+            const logicalOps = source.match(/&&|\|\|/g);
+            if (logicalOps) score += logicalOps.length;
+            return score;
+          }
+
+          function stripComments(code) {
+            return code
+              .replace(/\/\*[\s\S]*?\*\//g, "")
+              .replace(/^\s*\/\/.*$/gm, "");
+          }
+
+          function analyzeFile(filePath) {
+            const raw = fs.readFileSync(filePath, "utf8");
+            const src = stripComments(raw);
+            const lines = src.split(/\r?\n/);
+            const funcRegex =
+              /(?:function\s+(\w+)?|(?:async\s+)?(?:\w+\s+)?(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>|(?:async\s+)?(\w+)\s*\([^)]*\)\s*\{)/g;
+            const matches = [];
+            let m;
+            while ((m = funcRegex.exec(src))) {
+              const name = m[1] || m[2] || m[3] || "<anonymous>";
+              const start = m.index;
+              const braceStart = src.indexOf("{", start);
+              if (braceStart === -1) continue;
+              let depth = 0;
+              let i = braceStart;
+              for (; i < src.length; i++) {
+                const ch = src[i];
+                if (ch === "{") depth++;
+                else if (ch === "}") {
+                  depth--;
+                  if (depth === 0) break;
+                }
+              }
+              const body = src.slice(braceStart, i + 1);
+              const cc = cyclomaticApprox(body);
+              const startLine = src.slice(0, start).split("\n").length;
+              matches.push({ name, file: filePath, startLine, complexity: cc });
+            }
+            if (!matches.length) {
+              const cc = cyclomaticApprox(src);
+              matches.push({ name: "<file>", file: filePath, startLine: 1, complexity: cc });
+            }
+            return matches;
+          }
+
+          const root = process.cwd();
+          const files = walk(root);
+          const rows = [];
+          for (const f of files) {
+            try {
+              rows.push(...analyzeFile(f));
+            } catch (e) {
+              console.warn("skip", f, String(e));
+            }
+          }
+
+          rows.sort((a, b) => b.complexity - a.complexity);
+          const high = rows.filter((r) => r.complexity >= 15);
+          const summary = {
+            filesScanned: files.length,
+            symbols: rows.length,
+            maxComplexity: rows[0]?.complexity ?? 0,
+            highComplexityCount: high.length,
+          };
+
+          console.log("=== Cyclomatic-style summary ===");
+          console.log(JSON.stringify(summary, null, 2));
+          console.log("=== Top 15 hotspots ===");
+          for (const r of rows.slice(0, 15)) {
+            console.log(
+              `${r.complexity}\t${path.relative(root, r.file)}:${r.startLine}\t${r.name}`
+            );
+          }
+
+          const summaryFile = process.env.GITHUB_STEP_SUMMARY || "";
+          if (summaryFile) {
+            const fs2 = require("fs");
+            fs2.appendFileSync(
+              summaryFile,
+              `## Cyclomatic-style complexity\n\n\`\`\`json\n${JSON.stringify(
+                summary,
+                null,
+                2
+              )}\n\`\`\`\n\n`
+            );
+          }
+          NODE
+
+      - name: Code duplication (jscpd)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes jscpd@4 . \
+            --pattern "**/*.{ts,tsx,js,jsx,mjs,cjs}" \
+            --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**" \
+            --min-lines 10 \
+            --min-tokens 50 \
+            --reporters console \
+            --silent || true
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## jscpd" >> "$GITHUB_STEP_SUMMARY"
+          echo "已在日志中输出重复块摘要（无致命失败）。" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: TODO / FIXME / HACK tally
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const { execSync } = require("child_process");
+          const patterns = ["TODO", "FIXME", "HACK"];
+          const summary = {};
+          let total = 0;
+          for (const p of patterns) {
+            try {
+              const out = execSync(
+                `git grep -n "${p}" -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.md' || true`,
+                { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+              );
+              const lines = out.trim() ? out.trim().split("\n") : [];
+              summary[p] = lines.length;
+              total += lines.length;
+            } catch {
+              summary[p] = 0;
+            }
+          }
+          console.log("=== TODO/FIXME/HACK ===");
+          console.log(JSON.stringify({ ...summary, total }, null, 2));
+          const fs = require("fs");
+          fs.appendFileSync(
+            process.env.GITHUB_STEP_SUMMARY || "/dev/null",
+            `## TODO / FIXME / HACK\n\n\`\`\`json\n${JSON.stringify(
+              { ...summary, total },
+              null,
+              2
+            )}\n\`\`\`\n`
+          );
+          NODE
+
+      - name: Dependency staleness
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package.json ]; then
+            npm install --ignore-scripts --no-audit --no-fund
+            npm outdated --json > outdated.json || true
+            node <<'NODE'
+            const fs = require("fs");
+            const path = "outdated.json";
+            let raw = {};
+            try {
+              raw = JSON.parse(fs.readFileSync(path, "utf8"));
+            } catch {
+              raw = {};
+            }
+            const rows = Object.entries(raw).map(([name, v]) => ({
+              name,
+              current: v.current,
+              wanted: v.wanted,
+              latest: v.latest,
+              type: v.type,
+            }));
+            rows.sort((a, b) => String(a.name).localeCompare(b.name));
+            console.log("=== npm outdated (summary) ===");
+            console.log(JSON.stringify({ count: rows.length, packages: rows.slice(0, 50) }, null, 2));
+            const sum = process.env.GITHUB_STEP_SUMMARY;
+            if (sum) {
+              fs.appendFileSync(
+                sum,
+                `## Dependency staleness\n\n_Outdated packages: **${rows.length}**_\n\n\`\`\`json\n${JSON.stringify(
+                  rows.slice(0, 30),
+                  null,
+                  2
+                )}\n\`\`\`\n`
+              );
+            }
+            NODE
+          else
+            echo "No package.json; skipping dependency staleness."
+          fi
