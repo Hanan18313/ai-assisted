@@ -1,5 +1,6 @@
 /**
  * Verify generated AI config files match .ai/ sources. Exits 1 if out of sync.
+ * Checks: .cursorrules, CLAUDE.md, .cursor/rules/*.mdc, .vscode/settings.json
  * Run: node .ai/tooling/check-sync.js
  */
 
@@ -33,7 +34,8 @@ function extractCopilotText(settingsJson) {
 function main() {
   const projectRoot = path.resolve(__dirname, '..', '..');
   const p = getPaths(projectRoot);
-  const { cursorrules, claudeMd, copilotInstructionsText } = buildGeneratedContent(projectRoot);
+  const { cursorrules, claudeMd, copilotInstructionsText, scopedRules } =
+    buildGeneratedContent(projectRoot);
 
   const errors = [];
 
@@ -44,7 +46,18 @@ function main() {
 
   const cl = readExisting(p.claudeMd);
   if (cl === null) errors.push(`missing file: ${p.claudeMd}`);
-  else if (normalizeEol(cl) !== normalizeEol(claudeMd)) errors.push(`out of sync: ${p.claudeMd}`);
+  else if (normalizeEol(cl) !== normalizeEol(claudeMd))
+    errors.push(`out of sync: ${p.claudeMd}`);
+
+  for (const [name, expected] of Object.entries(scopedRules)) {
+    const filePath = path.join(p.cursorRulesDir, name);
+    const existing = readExisting(filePath);
+    if (existing === null) {
+      errors.push(`missing file: ${filePath}`);
+    } else if (normalizeEol(existing) !== normalizeEol(expected)) {
+      errors.push(`out of sync: ${filePath}`);
+    }
+  }
 
   const setRaw = readExisting(p.vscodeSettings);
   if (setRaw === null) {
@@ -61,22 +74,30 @@ function main() {
       const existingText = extractCopilotText(parsed);
       if (existingText === null) {
         errors.push(
-          `missing or invalid ${COPILOT_INSTRUCTIONS_KEY} (expected array with first item { "text": "..." }) in ${p.vscodeSettings}`
+          `missing or invalid ${COPILOT_INSTRUCTIONS_KEY} in ${p.vscodeSettings}`,
         );
-      } else if (normalizeEol(existingText) !== normalizeEol(copilotInstructionsText)) {
-        errors.push(`out of sync: ${p.vscodeSettings} (${COPILOT_INSTRUCTIONS_KEY})`);
+      } else if (
+        normalizeEol(existingText) !== normalizeEol(copilotInstructionsText)
+      ) {
+        errors.push(
+          `out of sync: ${p.vscodeSettings} (${COPILOT_INSTRUCTIONS_KEY})`,
+        );
       }
     }
   }
 
   if (errors.length) {
-    console.error('[ai-check] Generated files are not in sync with .ai/ sources:');
+    console.error(
+      '[ai-check] Generated files are not in sync with .ai/ sources:',
+    );
     for (const e of errors) console.error(`  - ${e}`);
     console.error('[ai-check] Run: npm run ai:sync');
     process.exit(1);
   }
 
-  console.log('[ai-check] OK — .cursorrules, CLAUDE.md, and Copilot instructions match .ai/ sources.');
+  console.log(
+    '[ai-check] OK — .cursorrules, CLAUDE.md, .cursor/rules/, and Copilot instructions match .ai/ sources.',
+  );
 }
 
 main();
