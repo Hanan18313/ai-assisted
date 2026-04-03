@@ -64,7 +64,10 @@ ai-collab-governance/
 │   │   └── patterns.md           # 常用代码模式
 │   └── tooling/                  # 工具脚本
 │       ├── sync.js               # 多工具配置同步（三层生成）
-│       └── check-sync.js         # 同步检查
+│       ├── check-sync.js         # 同步检查
+│       ├── init.js               # CLI 初始化向导
+│       ├── templates/            # 模板文件（供 init.js 使用）
+│       └── presets/              # 技术栈预设（react-node / vue-python / generic）
 ├── .cursor/rules/                # Layer 1: 按目录自动加载的规则（自动生成）
 │   ├── frontend.mdc              # apps/web/** 触发
 │   ├── backend.mdc               # apps/api/** 触发
@@ -162,6 +165,110 @@ npm run ai:check   # 检查所有生成文件是否与 .ai/ 知识库同步
 - 中大型 Web 应用项目（前后端分离、微服务）
 - 需要长期维护的商业项目
 
+## 集成到其他项目
+
+治理框架可以一键注入到任意技术栈的已有工程中。
+
+### 自动集成（推荐）
+
+```bash
+# 方式 A：从治理仓库运行，注入到目标项目
+node /path/to/ai-collab-governance/.ai/tooling/init.js --target /path/to/my-project
+
+# 方式 B：使用 npm script
+npm run ai:init -- --target /path/to/my-project
+```
+
+#### 交互式向导
+
+向导会依次询问 7 个问题：
+
+| 步骤 | 问题 | 示例 |
+|------|------|------|
+| 1 | 项目名称 | `my-ecommerce` |
+| 2 | 一句话描述 | `B2B 电商后台系统` |
+| 3 | 技术栈预设 | `[1] React + Node.js` / `[2] Vue + Python` / `[3] 通用` |
+| 4 | 仓库主要目录 | `apps/web, apps/api, packages/shared`（按回车用预设默认值） |
+| 5 | AI 工具 | 多选，如 `1,2` = Cursor + Claude Code |
+| 6 | 当前阶段 | `v2.0 开发中` |
+| 7 | 是否含 CI 配置 | `[1] 是` |
+
+完成后自动生成 ~20 个知识库文件，并运行首次 sync 生成 `.cursorrules`、`.cursor/rules/*.mdc`、`CLAUDE.md` 等。
+
+#### 生成后的目标项目结构
+
+```
+目标项目/
+├── .ai/
+│   ├── MAP.md                    # 项目地图（AI 首先读取）
+│   ├── CONTEXT.md                # 项目总纲
+│   ├── CONVENTIONS.md            # 编码规范
+│   ├── GLOSSARY.md               # 业务术语表
+│   ├── rules/
+│   │   ├── global.md             # 全局规则
+│   │   ├── frontend.md           # 前端规则（按预设选择 React/Vue/通用）
+│   │   ├── backend.md            # 后端规则（按预设选择 Node/Python/Go）
+│   │   └── shared.md             # 共享包规则
+│   ├── guardrails/
+│   │   ├── dependency-graph.md   # 依赖方向约束
+│   │   └── tech-constraints.md   # 技术栈约束
+│   ├── catalog/
+│   │   ├── components.md         # 组件清单（骨架，待填充）
+│   │   ├── hooks.md              # Hooks 清单
+│   │   ├── utils.md              # 工具函数清单
+│   │   └── patterns.md           # 代码模式
+│   ├── adr/_template.md          # ADR 模板
+│   ├── sync.config.js            # sync 配置（控制 glob、输出开关）
+│   └── tooling/
+│       ├── sync.js               # 多工具同步脚本
+│       └── check-sync.js         # 同步检查脚本
+├── .cursorrules                  # 自动生成 — Layer 0 地图
+├── .cursor/rules/                # 自动生成 — Layer 1 分层规则
+├── CLAUDE.md                     # 自动生成 — Claude Code 指令
+└── .github/                      # 可选 — CI 工作流 + PR 模板
+```
+
+#### 后续编辑与同步
+
+```bash
+# 编辑 .ai/ 下的知识库文件后，重新生成 AI 配置
+node .ai/tooling/sync.js
+
+# 校验生成文件是否与源文件同步
+node .ai/tooling/check-sync.js
+```
+
+### 内置预设
+
+| 预设 | 前端规则 | 后端规则 | 默认目录 |
+|------|----------|----------|----------|
+| React + Node.js | React 18 + Tailwind + Zustand + TanStack Query | Node.js + Fastify + Prisma | `apps/web/**`, `apps/api/**`, `packages/**` |
+| Vue + Python | Vue 3 + Pinia + VueQuery | Python + FastAPI + SQLAlchemy | `src/frontend/**`, `src/backend/**` |
+| 通用 | 无框架假设 | Node.js 基础 | `src/frontend/**`, `src/backend/**` |
+
+### `sync.config.js` 配置说明
+
+生成的配置文件控制 sync 行为，可按项目需求手动调整：
+
+```javascript
+module.exports = {
+  scopedRules: [
+    { name: 'frontend.mdc', globs: 'apps/web/**', sourceKeys: ['rulesFrontend'] },
+    { name: 'backend.mdc',  globs: 'apps/api/**', sourceKeys: ['rulesBackend'] },
+    // 按需添加更多 scoped rules...
+  ],
+  outputs: {
+    cursorrules: true,        // 生成 .cursorrules
+    cursorScopedRules: true,  // 生成 .cursor/rules/*.mdc
+    claudeMd: true,           // 生成 CLAUDE.md
+    copilot: false,           // 生成 .vscode/settings.json Copilot 指令
+  },
+};
+```
+
+### 手动集成
+
+适合需要深度定制的项目，参见 [docs/integration-guide.md](docs/integration-guide.md)。
 
 ## 定制指南
 
@@ -169,7 +276,8 @@ npm run ai:check   # 检查所有生成文件是否与 .ai/ 知识库同步
 
 - `.ai/MAP.md` — 替换为你的项目核心不变式和导航索引
 - `.ai/CONTEXT.md` — 替换为你的项目信息
-- `.ai/rules/` — 调整为你的技术栈规范
-- `.ai/catalog/` — 填入你的项目可复用资产
+- `.ai/rules/` — 调整为你的技术栈规范（可参考 `templates/rules/` 中的预制模板）
+- `.ai/catalog/` — 填入你的项目可复用资产（建议增量填充，先列 5-10 个最常用的）
+- `.ai/sync.config.js` — 调整 glob 模式匹配实际目录结构，按需开关输出
 - `.semgrep/` — 根据语言调整检测规则
 - CI 配置 — 根据项目实际的测试/构建工具调整

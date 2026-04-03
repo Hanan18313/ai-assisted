@@ -1,0 +1,56 @@
+{
+  "name": "React + Node.js",
+  "description": "React 18 + TypeScript + Vite + Zustand + TanStack Query / Node.js + Fastify + Prisma + PostgreSQL",
+  "lang": "typescript",
+  "frontendRule": "frontend-react.md",
+  "backendRule": "backend-node.md",
+  "scopedRules": [
+    {
+      "name": "frontend.mdc",
+      "description": "Frontend development rules — auto-loaded when editing frontend files",
+      "globs": "apps/web/**",
+      "sourceKeys": ["rulesFrontend"]
+    },
+    {
+      "name": "backend.mdc",
+      "description": "Backend development rules — auto-loaded when editing backend files",
+      "globs": "apps/api/**",
+      "sourceKeys": ["rulesBackend"]
+    },
+    {
+      "name": "packages.mdc",
+      "description": "Shared packages rules and dependency constraints",
+      "globs": "packages/**",
+      "sourceKeys": ["rulesShared", "guardrailsDep"]
+    },
+    {
+      "name": "testing.mdc",
+      "description": "Testing conventions — auto-loaded when editing test files",
+      "globs": "**/*.test.*, **/__tests__/**",
+      "compose": "testing"
+    }
+  ],
+  "techStack": "React 18 + TypeScript + Vite + Zustand + TanStack Query / Node.js 20 + Fastify + Prisma + PostgreSQL",
+  "repoStructure": "monorepo (pnpm workspace)",
+  "repoStructureTree": "monorepo (pnpm workspace)\n├── apps/web          # 前端主应用\n├── apps/api          # 后端 API 服务\n├── packages/ui       # 共享 UI 组件库\n├── packages/shared   # 共享类型与工具函数\n└── packages/db       # 数据库 schema 与工具",
+  "forbiddenDeps": [
+    { "name": "axios", "replacement": "内置 api-client (基于 fetch)", "reason": "减少包体积" },
+    { "name": "moment.js", "replacement": "date-fns", "reason": "不支持 tree-shaking" },
+    { "name": "lodash (完整包)", "replacement": "lodash-es 按需导入", "reason": "完整包 70KB+" },
+    { "name": "styled-components", "replacement": "Tailwind CSS", "reason": "避免运行时 CSS-in-JS" },
+    { "name": "class-validator", "replacement": "zod", "reason": "依赖装饰器和 reflect-metadata" },
+    { "name": "Redux (新代码)", "replacement": "Zustand / TanStack Query", "reason": "迁移中，新代码禁用" },
+    { "name": "express", "replacement": "fastify", "reason": "已选型 Fastify" },
+    { "name": "mongoose", "replacement": "prisma", "reason": "数据库为 PostgreSQL" }
+  ],
+  "versionLock": [
+    { "name": "React", "version": "18.x", "note": "暂不升级 19" },
+    { "name": "TypeScript", "version": "5.3+", "note": "" },
+    { "name": "Node.js", "version": "20 LTS", "note": "生产环境版本" },
+    { "name": "pnpm", "version": "9.x", "note": "包管理器" }
+  ],
+  "testingSectionTitles": {
+    "testing": "测试",
+    "naming": "命名"
+  }
+}

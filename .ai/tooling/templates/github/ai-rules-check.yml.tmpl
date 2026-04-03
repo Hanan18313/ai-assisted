@@ -1,0 +1,26 @@
+name: AI Rules Sync Check
+
+on:
+  pull_request:
+    paths:
+      - '.ai/**'
+      - '.cursorrules'
+      - 'CLAUDE.md'
+      - '.cursor/rules/**'
+      - '.vscode/settings.json'
+
+jobs:
+  check-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Regenerate AI tool configs
+        run: node .ai/tooling/sync.js
+
+      - name: Verify generated files match committed versions
+        run: git diff --exit-code -- .cursorrules CLAUDE.md .cursor/rules/ .vscode/settings.json

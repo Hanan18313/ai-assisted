@@ -8,6 +8,7 @@
  *
  * Copilot still receives the full merged body (no on-demand file reading).
  *
+ * Supports optional .ai/sync.config.js for project-specific overrides.
  * Pure Node.js (fs, path). Run: node .ai/tooling/sync.js
  */
 
@@ -21,7 +22,11 @@ const AUTO_GEN_BLOCKQUOTE =
 
 const COPILOT_INSTRUCTIONS_KEY = 'github.copilot.chat.codeGeneration.instructions';
 
-const SCOPED_RULE_DEFS = [
+// ================================================================
+// Defaults — overridable via .ai/sync.config.js
+// ================================================================
+
+const DEFAULT_SCOPED_RULES = [
   {
     name: 'frontend.mdc',
     description: 'Frontend development rules — auto-loaded when editing apps/web/ files',
@@ -48,7 +53,24 @@ const SCOPED_RULE_DEFS = [
   },
 ];
 
-const CLAUDE_ON_DEMAND_NOTE = `## 按需查阅（使用时请先读取对应文件）
+const DEFAULT_CLAUDE_SOURCE_KEYS = [
+  { title: 'CONTEXT', pathKey: 'map' },
+  { title: 'CONVENTIONS', pathKey: 'conventions' },
+  { title: 'Rules — global', pathKey: 'rulesGlobal' },
+  { title: 'Guardrails — dependency-graph', pathKey: 'guardrailsDep' },
+  { title: 'Guardrails — tech-constraints', pathKey: 'guardrailsTech' },
+];
+
+const DEFAULT_TESTING_TITLES = { testing: '测试', naming: '命名' };
+
+const DEFAULT_OUTPUTS = {
+  cursorrules: true,
+  cursorScopedRules: true,
+  claudeMd: true,
+  copilot: true,
+};
+
+const DEFAULT_CLAUDE_ON_DEMAND_NOTE = `## 按需查阅（使用时请先读取对应文件）
 
 | 场景 | 文件 |
 |------|------|
@@ -65,6 +87,31 @@ const CLAUDE_ON_DEMAND_NOTE = `## 按需查阅（使用时请先读取对应文�
 | 模块边界 | \`.ai/guardrails/module-boundaries.md\` |
 | 架构决策 | \`.ai/adr/*.md\` |
 `;
+
+// ================================================================
+// Config loading
+// ================================================================
+
+function loadConfig(projectRoot) {
+  const configPath = path.join(projectRoot, '.ai', 'sync.config.js');
+  let userConfig = {};
+  try {
+    userConfig = require(configPath);
+  } catch (_) {
+    // No config file — use defaults
+  }
+  return {
+    scopedRules: userConfig.scopedRules || DEFAULT_SCOPED_RULES,
+    claudeSources: userConfig.claudeSources || DEFAULT_CLAUDE_SOURCE_KEYS,
+    testingTitles: userConfig.testingSectionTitles || DEFAULT_TESTING_TITLES,
+    outputs: { ...DEFAULT_OUTPUTS, ...userConfig.outputs },
+    claudeOnDemandNote: userConfig.claudeOnDemandNote || DEFAULT_CLAUDE_ON_DEMAND_NOTE,
+  };
+}
+
+// ================================================================
+// Path resolution
+// ================================================================
 
 function getPaths(projectRoot) {
   const ai = path.join(projectRoot, '.ai');
@@ -88,6 +135,10 @@ function getPaths(projectRoot) {
     vscodeSettings: path.join(projectRoot, '.vscode', 'settings.json'),
   };
 }
+
+// ================================================================
+// Utilities
+// ================================================================
 
 function readFileUtf8(filePath) {
   try {
@@ -142,9 +193,6 @@ function buildCopilotInstructionsValue(text) {
   return [{ text: normalizeEol(text) }];
 }
 
-/**
- * Extract content under a specific heading until the next heading at same/higher level.
- */
 function extractSection(content, sectionTitle) {
   const lines = content.split('\n');
   let collecting = false;
@@ -184,18 +232,18 @@ function buildCursorrules(projectRoot) {
 // Layer 1: .cursor/rules/*.mdc — scoped rules (auto-loaded by dir)
 // ================================================================
 
-function buildScopedRules(projectRoot) {
+function buildScopedRules(projectRoot, config) {
   const p = getPaths(projectRoot);
   const warnings = [];
   const scopedRules = {};
 
-  for (const def of SCOPED_RULE_DEFS) {
+  for (const def of config.scopedRules) {
     let content;
 
     if (def.compose === 'testing') {
-      content = composeTestingRules(p, warnings);
+      content = composeTestingRules(p, warnings, config.testingTitles);
     } else {
-      const parts = def.sourceKeys
+      const parts = (def.sourceKeys || [])
         .map((key) => readOrWarn(key, p[key], warnings))
         .filter(Boolean);
       content = parts.join('\n\n---\n\n');
@@ -217,56 +265,55 @@ function buildScopedRules(projectRoot) {
   return { scopedRules, warnings };
 }
 
-function composeTestingRules(p, warnings) {
+function composeTestingRules(p, warnings, titles) {
   const conventions = readOrWarn('CONVENTIONS', p.conventions, warnings);
   const globalRules = readOrWarn('rules/global', p.rulesGlobal, warnings);
 
   const parts = ['# 测试规范'];
 
-  const convTesting = extractSection(conventions, '测试');
+  const convTesting = extractSection(conventions, titles.testing);
   if (convTesting) {
     parts.push('## 编码规范 — 测试\n\n' + convTesting);
   }
 
-  const globalTesting = extractSection(globalRules, '测试');
+  const globalTesting = extractSection(globalRules, titles.testing);
   if (globalTesting) {
     parts.push('## 全局规则 — 测试\n\n' + globalTesting);
   }
 
-  const globalNaming = extractSection(globalRules, '命名');
-  if (globalNaming) {
-    parts.push('## 命名规范\n\n' + globalNaming);
+  if (titles.naming) {
+    const globalNaming = extractSection(globalRules, titles.naming);
+    if (globalNaming) {
+      parts.push('## 命名规范\n\n' + globalNaming);
+    }
   }
 
   return parts.join('\n\n');
 }
 
 // ================================================================
-// CLAUDE.md — map + core rules inline (~300 lines)
+// CLAUDE.md — map + core rules inline
 // ================================================================
 
-function buildClaudeMd(projectRoot) {
+function buildClaudeMd(projectRoot, config) {
   const p = getPaths(projectRoot);
   const warnings = [];
-
-  const sources = [
-    { title: 'CONTEXT', filePath: p.map },
-    { title: 'CONVENTIONS', filePath: p.conventions },
-    { title: 'Rules — global', filePath: p.rulesGlobal },
-    { title: 'Guardrails — dependency-graph', filePath: p.guardrailsDep },
-    { title: 'Guardrails — tech-constraints', filePath: p.guardrailsTech },
-  ];
 
   let body = AUTO_GEN_HTML + '\n\n';
   body += '# Claude Code — project instructions\n\n';
   body += 'Follow the sections below when working in this repository.\n\n';
 
-  for (const src of sources) {
-    const content = readOrWarn(src.title, src.filePath, warnings);
+  for (const src of config.claudeSources) {
+    const filePath = p[src.pathKey];
+    if (!filePath) {
+      warnings.push(`unknown pathKey in claudeSources: ${src.pathKey}`);
+      continue;
+    }
+    const content = readOrWarn(src.title, filePath, warnings);
     body += section(src.title, content);
   }
 
-  body += CLAUDE_ON_DEMAND_NOTE;
+  body += config.claudeOnDemandNote;
 
   return { claudeMd: body, warnings };
 }
@@ -312,57 +359,76 @@ function buildMergedBody(projectRoot) {
 // ================================================================
 
 function buildGeneratedContent(projectRoot) {
+  const config = loadConfig(projectRoot);
   const allWarnings = [];
+  const result = {};
 
-  const { cursorrules, warnings: w1 } = buildCursorrules(projectRoot);
-  allWarnings.push(...w1);
+  if (config.outputs.cursorrules) {
+    const { cursorrules, warnings } = buildCursorrules(projectRoot);
+    result.cursorrules = cursorrules;
+    allWarnings.push(...warnings);
+  }
 
-  const { scopedRules, warnings: w2 } = buildScopedRules(projectRoot);
-  allWarnings.push(...w2);
+  if (config.outputs.cursorScopedRules) {
+    const { scopedRules, warnings } = buildScopedRules(projectRoot, config);
+    result.scopedRules = scopedRules;
+    allWarnings.push(...warnings);
+  } else {
+    result.scopedRules = {};
+  }
 
-  const { claudeMd, warnings: w3 } = buildClaudeMd(projectRoot);
-  allWarnings.push(...w3);
+  if (config.outputs.claudeMd) {
+    const { claudeMd, warnings } = buildClaudeMd(projectRoot, config);
+    result.claudeMd = claudeMd;
+    allWarnings.push(...warnings);
+  }
 
-  const { mergedBody, warnings: w4 } = buildMergedBody(projectRoot);
-  allWarnings.push(...w4);
+  if (config.outputs.copilot) {
+    const { mergedBody, warnings } = buildMergedBody(projectRoot);
+    result.copilotInstructionsText = mergedBody;
+    allWarnings.push(...warnings);
+  }
 
-  return {
-    cursorrules,
-    scopedRules,
-    claudeMd,
-    copilotInstructionsText: mergedBody,
-    warnings: [...new Set(allWarnings)],
-  };
+  result.warnings = [...new Set(allWarnings)];
+  return result;
 }
 
 function syncProject(projectRoot) {
   const p = getPaths(projectRoot);
-  const { cursorrules, scopedRules, claudeMd, copilotInstructionsText, warnings } =
-    buildGeneratedContent(projectRoot);
+  const config = loadConfig(projectRoot);
+  const generated = buildGeneratedContent(projectRoot);
+  const written = [];
 
-  for (const w of warnings) console.warn(`[ai-sync] ${w}`);
+  for (const w of generated.warnings) console.warn(`[ai-sync] ${w}`);
 
-  writeFileEnsuringDir(p.cursorrules, cursorrules);
-  writeFileEnsuringDir(p.claudeMd, claudeMd);
-
-  for (const [name, content] of Object.entries(scopedRules)) {
-    writeFileEnsuringDir(path.join(p.cursorRulesDir, name), content);
+  if (generated.cursorrules) {
+    writeFileEnsuringDir(p.cursorrules, generated.cursorrules);
+    written.push(p.cursorrules);
   }
 
-  const settings = loadJsonSettings(p.vscodeSettings);
-  settings[COPILOT_INSTRUCTIONS_KEY] =
-    buildCopilotInstructionsValue(copilotInstructionsText);
-  writeFileEnsuringDir(
-    p.vscodeSettings,
-    JSON.stringify(settings, null, 2) + '\n',
-  );
+  if (generated.claudeMd) {
+    writeFileEnsuringDir(p.claudeMd, generated.claudeMd);
+    written.push(p.claudeMd);
+  }
 
-  const written = [
-    p.cursorrules,
-    p.claudeMd,
-    ...Object.keys(scopedRules).map((n) => path.join(p.cursorRulesDir, n)),
-    p.vscodeSettings,
-  ];
+  if (generated.scopedRules) {
+    for (const [name, content] of Object.entries(generated.scopedRules)) {
+      const fp = path.join(p.cursorRulesDir, name);
+      writeFileEnsuringDir(fp, content);
+      written.push(fp);
+    }
+  }
+
+  if (config.outputs.copilot && generated.copilotInstructionsText) {
+    const settings = loadJsonSettings(p.vscodeSettings);
+    settings[COPILOT_INSTRUCTIONS_KEY] =
+      buildCopilotInstructionsValue(generated.copilotInstructionsText);
+    writeFileEnsuringDir(
+      p.vscodeSettings,
+      JSON.stringify(settings, null, 2) + '\n',
+    );
+    written.push(p.vscodeSettings);
+  }
 
   return { written };
 }
@@ -382,8 +448,9 @@ module.exports = {
   buildGeneratedContent,
   syncProject,
   getPaths,
+  loadConfig,
   COPILOT_INSTRUCTIONS_KEY,
   buildCopilotInstructionsValue,
   normalizeEol,
-  SCOPED_RULE_DEFS,
+  DEFAULT_SCOPED_RULES,
 };

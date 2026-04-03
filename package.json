@@ -1,9 +1,13 @@
 {
   "name": "ai-collab-governance",
   "private": true,
+  "bin": {
+    "ai-governance-init": ".ai/tooling/init.js"
+  },
   "scripts": {
     "ai:sync": "node .ai/tooling/sync.js",
-    "ai:check": "node .ai/tooling/check-sync.js"
+    "ai:check": "node .ai/tooling/check-sync.js",
+    "ai:init": "node .ai/tooling/init.js"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",

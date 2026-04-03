@@ -1,0 +1,36 @@
+{
+  "name": "通用 (Generic)",
+  "description": "最小化通用预设，适用于任意技术栈。不包含特定前端/后端框架假设。",
+  "lang": "typescript",
+  "frontendRule": "frontend-generic.md",
+  "backendRule": "backend-node.md",
+  "scopedRules": [
+    {
+      "name": "frontend.mdc",
+      "description": "Frontend development rules — auto-loaded when editing frontend files",
+      "globs": "src/frontend/**, src/client/**, src/web/**",
+      "sourceKeys": ["rulesFrontend"]
+    },
+    {
+      "name": "backend.mdc",
+      "description": "Backend development rules — auto-loaded when editing backend files",
+      "globs": "src/backend/**, src/server/**, src/api/**",
+      "sourceKeys": ["rulesBackend"]
+    },
+    {
+      "name": "testing.mdc",
+      "description": "Testing conventions — auto-loaded when editing test files",
+      "globs": "**/*.test.*, **/*.spec.*, **/test_*, **/tests/**, **/__tests__/**",
+      "compose": "testing"
+    }
+  ],
+  "techStack": "请根据项目实际情况填写",
+  "repoStructure": "single repo",
+  "repoStructureTree": "project/\n├── src/               # 源代码\n│   ├── frontend/      # 前端\n│   └── backend/       # 后端\n├── tests/             # 测试\n└── scripts/           # 脚本",
+  "forbiddenDeps": [],
+  "versionLock": [],
+  "testingSectionTitles": {
+    "testing": "测试",
+    "naming": "命名"
+  }
+}

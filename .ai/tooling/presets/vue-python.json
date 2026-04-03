@@ -1,0 +1,47 @@
+{
+  "name": "Vue + Python",
+  "description": "Vue 3 + TypeScript + Vite + Pinia + VueQuery / Python + FastAPI + SQLAlchemy + PostgreSQL",
+  "lang": "typescript",
+  "frontendRule": "frontend-vue.md",
+  "backendRule": "backend-python.md",
+  "scopedRules": [
+    {
+      "name": "frontend.mdc",
+      "description": "Frontend development rules (Vue) — auto-loaded when editing frontend files",
+      "globs": "src/frontend/**",
+      "sourceKeys": ["rulesFrontend"]
+    },
+    {
+      "name": "backend.mdc",
+      "description": "Backend development rules (Python) — auto-loaded when editing backend files",
+      "globs": "src/backend/**",
+      "sourceKeys": ["rulesBackend"]
+    },
+    {
+      "name": "testing.mdc",
+      "description": "Testing conventions — auto-loaded when editing test files",
+      "globs": "**/*.test.*, **/test_*, **/tests/**",
+      "compose": "testing"
+    }
+  ],
+  "techStack": "Vue 3 + TypeScript + Vite + Pinia + VueQuery / Python 3.12 + FastAPI + SQLAlchemy + PostgreSQL",
+  "repoStructure": "monorepo",
+  "repoStructureTree": "monorepo\n├── src/frontend/      # Vue 前端应用\n├── src/backend/       # Python 后端 API\n├── packages/shared/   # 共享类型\n└── scripts/           # 构建与部署脚本",
+  "forbiddenDeps": [
+    { "name": "axios", "replacement": "内置 api-client (基于 fetch)", "reason": "减少包体积" },
+    { "name": "moment.js", "replacement": "date-fns", "reason": "不支持 tree-shaking" },
+    { "name": "lodash (完整包)", "replacement": "lodash-es 按需导入", "reason": "完整包 70KB+" },
+    { "name": "Vuex", "replacement": "Pinia", "reason": "Vue 3 官方推荐 Pinia" },
+    { "name": "requests (同步)", "replacement": "httpx (异步)", "reason": "FastAPI 异步优先" }
+  ],
+  "versionLock": [
+    { "name": "Vue", "version": "3.4+", "note": "" },
+    { "name": "TypeScript", "version": "5.3+", "note": "" },
+    { "name": "Python", "version": "3.12+", "note": "生产环境版本" },
+    { "name": "pnpm", "version": "9.x", "note": "前端包管理器" }
+  ],
+  "testingSectionTitles": {
+    "testing": "测试",
+    "naming": "命名"
+  }
+}

@@ -1,0 +1,64 @@
+# {{projectName}} — AI 导航地图
+
+> 本文件是 AI 工具读取的第一份文件（~100 行），提供项目全貌。
+> 详细规则按需从 `.ai/` 子目录读取。
+
+## 项目概要
+
+| 维度 | 值 |
+|------|------|
+| 名称 | {{projectName}} |
+| 描述 | {{projectDescription}} |
+| 技术栈 | {{techStack}} |
+| 仓库结构 | {{repoStructure}} |
+| 当前阶段 | {{currentPhase}} |
+
+## 核心不变量（5 条铁律）
+
+1. **依赖方向单向** — {{depRuleDescription}}
+2. **模块间禁止直接 import** — 模块间通过共享层通信，禁止直接引用其他模块内部文件
+3. **类型安全** — 禁止 `any`，禁止 `@ts-ignore`
+4. **统一 API 客户端** — 所有 API 请求必须经过统一客户端，禁止裸用 fetch/axios
+5. **{{fifthRule}}**
+
+## 导航索引
+
+| 需要了解… | 去读… |
+|-----------|-------|
+| 编码规范 | `.ai/CONVENTIONS.md` |
+| 全局规则 | `.ai/rules/global.md` |
+| 前端规则 | `.ai/rules/frontend.md` |
+| 后端规则 | `.ai/rules/backend.md` |
+| 依赖方向 | `.ai/guardrails/dependency-graph.md` |
+| 技术栈约束 | `.ai/guardrails/tech-constraints.md` |
+| 组件清单 | `.ai/catalog/components.md` |
+| Hooks 清单 | `.ai/catalog/hooks.md` |
+| 工具函数 | `.ai/catalog/utils.md` |
+| 代码模式 | `.ai/catalog/patterns.md` |
+| 业务术语 | `.ai/GLOSSARY.md` |
+| 架构决策 | `.ai/adr/*.md` |
+
+## 知识库结构
+
+```
+.ai/
+├── MAP.md              ← 你正在读的文件
+├── CONTEXT.md          ← 项目总纲（背景、团队、阶段）
+├── CONVENTIONS.md      ← 编码规范
+├── GLOSSARY.md         ← 业务术语表
+├── rules/              ← 分层编码规则
+│   ├── global.md
+│   ├── frontend.md
+│   └── backend.md
+├── guardrails/         ← 架构约束
+│   ├── dependency-graph.md
+│   ├── tech-constraints.md
+│   ├── module-boundaries.md
+│   └── migration-status.md
+├── catalog/            ← 可复用资产清单
+│   ├── components.md
+│   ├── hooks.md
+│   ├── utils.md
+│   └── patterns.md
+└── adr/                ← 架构决策记录
+```
